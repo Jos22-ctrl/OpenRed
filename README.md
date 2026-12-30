@@ -33,7 +33,7 @@ Un único cliente de Supabase en `src/lib/supabase.ts` (usa solo `VITE_SUPABASE_
    - `20261230000000_schema.sql` (tablas, índices, unicidad, triggers, vista `user_emails`, RPC)
    - `20261230000001_rls.sql` (RLS habilitado en todas las tablas + políticas)
    - `20261230000002_storage_realtime.sql` (buckets, políticas de Storage, Realtime)
-   También puedes aplicarlas con CLI: `supabase db push` (tras `supabase login` y `supabase link --project-ref <PROJECT_REF>`).
+   La tercera migración usa `set role supabase_storage_admin;` porque en proyectos Supabase nuevos `postgres` no es dueño de `storage.objects`. También puedes aplicarlas con CLI: `supabase db push` (tras `supabase login` y `supabase link --project-ref <PROJECT_REF>`). Si solo falta Storage o Realtime en un proyecto ya creado, ejecuta `supabase/setup_storage_policies_admin.sql` y `supabase/setup_realtime.sql` por separado.
 3. **Authentication → URL Configuration**:
    - **Site URL:** `http://localhost:5173` (y después la URL de Vercel `https://<tu-proyecto>.vercel.app`)
    - **Redirect URLs:** agrega `http://localhost:5173/**` y `https://<tu-proyecto>.vercel.app/**`

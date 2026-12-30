@@ -1,5 +1,10 @@
 -- OpenRed · Storage (notas de voz públicas + audio privado de mensajes) y Realtime
 
+-- En proyectos Supabase nuevos, storage.buckets y storage.objects pertenecen a
+-- supabase_storage_admin; el rol postgres no puede modificarlos directamente.
+-- RLS en storage.objects ya viene habilitado por Supabase.
+set role supabase_storage_admin;
+
 -- ============ buckets ============
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
@@ -31,9 +36,6 @@ on conflict (id) do update set
   public = excluded.public,
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
-
--- RLS en storage.objects
-alter table storage.objects enable row level security;
 
 -- voice-notes: cualquier persona puede escuchar; solo el dueño sube/borra en su carpeta <uid>/...
 drop policy if exists "voice notes are readable" on storage.objects;
@@ -100,6 +102,8 @@ create policy "senders delete own message audio"
     bucket_id = 'message-audio'
     and (storage.foldername(name))[2] = auth.uid()::text
   );
+
+reset role;
 
 -- ============ realtime ============
 alter table public.messages replica identity full;
