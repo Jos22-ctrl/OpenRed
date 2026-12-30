@@ -1,12 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Mic, Square, Trash2 } from 'lucide-react';
-import { currentUser } from '../data/sampleData';
-import { avatarClass, getInitials } from '../data/avatar';
+import { Mic, Square } from 'lucide-react';
 import { formatDuration } from '../data/utils';
 import VoiceNote from './VoiceNote';
+import { getAvatarStyle, getInitials } from '../data/avatar';
+import type { UserProfile } from '../lib/authTypes';
 
 interface Props {
   onPublish: (text: string, voice?: { durationSec: number; src?: string }) => void;
+  user: UserProfile;
 }
 
 type RecState = 'idle' | 'requesting' | 'recording' | 'preview' | 'denied';
@@ -15,7 +16,7 @@ const MAX_CHARS = 500;
 const SHOW_COUNT_AT = 400;
 const MAX_SECONDS = 120;
 
-const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ onPublish }, ref) {
+const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ onPublish, user }, ref) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement);
 
@@ -174,17 +175,20 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer({ onPu
     }
   };
 
+  const initials = user.avatar || getInitials(user.name);
+  const avatarStyle = getAvatarStyle(initials);
+
   return (
     <section className="composer-card" aria-label="Crear publicación">
       <div className="composer-top">
-        <span className={`avatar ${avatarClass[currentUser.avatar]}`} aria-hidden="true">
-          {getInitials(currentUser.name)}
+        <span className="avatar" style={avatarStyle} aria-hidden="true">
+          {initials}
         </span>
         <div className="composer-input-wrap">
           <textarea
             ref={textareaRef}
             className="composer-input"
-            placeholder={`¿Qué tienes en mente, ${currentUser.name}?`}
+            placeholder={`¿Qué tienes en mente, ${user.name.split(' ')[0]}?`}
             aria-label="Escribe una publicación"
             value={text}
             onChange={(e) => setText(e.target.value)}

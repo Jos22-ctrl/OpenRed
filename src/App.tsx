@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 import { AppContext, type NavKey } from './data/appContext';
-import { currentUser, initialPosts, conversations as initialConversations, trends } from './data/sampleData';
+import { conversations as initialConversations, trends } from './data/sampleData';
 import type { Post, FeedTab } from './data/types';
 import { useTheme } from './hooks/useTheme';
 import { useBreakpoint } from './hooks/useBreakpoint';
+import { useAuth } from './context/AuthContext';
 import TopBar from './components/TopBar';
 import SideNav from './components/SideNav';
 import BottomNav from './components/BottomNav';
@@ -14,15 +15,17 @@ import FeedTabs from './components/FeedTabs';
 import PostCard from './components/PostCard';
 import MessagesPanel from './components/MessagesPanel';
 import TrendsPanel from './components/TrendsPanel';
+import AuthScreen from './components/AuthScreen';
 import { MessageSquare, Phone, Video, Search } from 'lucide-react';
 
 export default function App() {
+  const { user, loading, logout } = useAuth();
   const { mode, setMode } = useTheme();
   const bp = useBreakpoint();
   const [activeNav, setActiveNav] = useState<NavKey>('inicio');
   const [tab, setTab] = useState<FeedTab>('para-ti');
-  const [posts, setPosts] = useState<Post[]>(initialPosts);
-  const [followingPosts, setFollowingPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [followingPosts] = useState<Post[]>([]);
   const [announcement, setAnnouncement] = useState('');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'messages' | 'trends'>('none');
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -58,9 +61,17 @@ export default function App() {
   }, []);
 
   const handlePublish = useCallback((text: string, voice?: { durationSec: number; src?: string }) => {
+    if (!user) return;
     const newPost: Post = {
       id: 'p-' + Date.now(),
-      author: currentUser,
+      author: {
+        id: user.id,
+        name: user.name,
+        handle: user.handle,
+        avatar: user.avatar,
+        online: true,
+        isGuest: user.isGuest,
+      },
       timeLabel: 'Ahora',
       text,
       voice: voice ? { id: 'v-' + Date.now(), durationSec: voice.durationSec, src: voice.src } : undefined,
@@ -73,21 +84,46 @@ export default function App() {
     };
     setPosts((prev) => [newPost, ...prev]);
     announce('Publicación compartida.');
-  }, [announce]);
+  }, [announce, user]);
 
   const toggleLike = useCallback((id: string) => {
     setPosts((prev) => prev.map((p) => p.id === id ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 } : p));
-    setFollowingPosts((prev) => prev.map((p) => p.id === id ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 } : p));
   }, []);
   const toggleRepost = useCallback((id: string) => {
     setPosts((prev) => prev.map((p) => p.id === id ? { ...p, reposted: !p.reposted, reposts: p.reposted ? p.reposts - 1 : p.reposts + 1 } : p));
-    setFollowingPosts((prev) => prev.map((p) => p.id === id ? { ...p, reposted: !p.reposted, reposts: p.reposted ? p.reposts - 1 : p.reposts + 1 } : p));
   }, []);
   const toggleSave = useCallback((id: string) => {
     setPosts((prev) => prev.map((p) => p.id === id ? { ...p, saved: !p.saved } : p));
-    setFollowingPosts((prev) => prev.map((p) => p.id === id ? { ...p, saved: !p.saved } : p));
     announce('Guardado actualizado.');
   }, [announce]);
+
+  const handleLogout = useCallback(async () => {
+    await logout();
+    setPosts([]);
+    setActiveNav('inicio');
+    setMobilePanel('none');
+    announce('Sesión cerrada.');
+  }, [logout, announce]);
+
+  if (loading) {
+    return (
+      <div className="app-loading" aria-busy="true" aria-live="polite">
+        <div className="app-loading-card">
+          <div className="app-loading-logo" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M8 9h8M8 12h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+            </svg>
+          </div>
+          <p className="app-loading-text">Cargando OpenRed…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
 
   const isMobile = bp === 'xs' || bp === 'mobile';
   const isTabletV = bp === 'tabletV';
@@ -114,6 +150,8 @@ export default function App() {
           onThemeChange={setMode}
           onOpenMessages={openMessages}
           unreadCount={unreadCount}
+          user={user}
+          onLogout={handleLogout}
         />
 
         <div className={`app-shell ${showSideNav ? 'has-sidenav' : ''} ${showRail ? 'has-rail' : ''} ${showRightPanel ? 'has-panel' : ''}`}>
@@ -136,7 +174,7 @@ export default function App() {
 
               <WelcomeBanner bp={bp} />
 
-              <Composer ref={composerRef} onPublish={handlePublish} />
+              <Composer ref={composerRef} onPublish={handlePublish} user={user} />
 
               {isMobile && (
                 <div className="mobile-quick-row" aria-label="Accesos rápidos">
@@ -164,11 +202,17 @@ export default function App() {
                     <div className="empty-icon" aria-hidden="true">
                       <Search size={28} />
                     </div>
-                    <h2 className="empty-title">Aún no sigues a nadie</h2>
-                    <p className="empty-text">Cuando sigas a personas, verás sus publicaciones aquí.</p>
-                    <button className="btn-primary empty-cta" type="button" onClick={() => { setTab('para-ti'); announce('Explora la pestaña Para ti.'); }}>
-                      Explorar
-                    </button>
+                    <h2 className="empty-title">{tab === 'para-ti' ? 'Todavía no hay publicaciones' : 'Aún no sigues a nadie'}</h2>
+                    <p className="empty-text">
+                      {tab === 'para-ti'
+                        ? 'Sé la primera persona en compartir una idea o una nota de voz.'
+                        : 'Cuando sigas a personas, verás sus publicaciones aquí.'}
+                    </p>
+                    {tab === 'siguiendo' && (
+                      <button className="btn-primary empty-cta" type="button" onClick={() => { setTab('para-ti'); announce('Explora la pestaña Para ti.'); }}>
+                        Explorar
+                      </button>
+                    )}
                   </div>
                 ) : (
                   visiblePosts.map((post) => (
@@ -189,7 +233,7 @@ export default function App() {
           {showRightPanel && (
             <aside className="right-panel" aria-label="Tu comunidad">
               <p className="panel-eyebrow">TU COMUNIDAD</p>
-              <MessagesPanel conversations={initialConversations} selectedName="Lucía" />
+              <MessagesPanel conversations={initialConversations} selectedName={user.name.split(' ')[0]} />
               <div className="panel-spacer" />
               <TrendsPanel trends={trends} />
               <footer className="panel-footer">
@@ -200,7 +244,7 @@ export default function App() {
                   <span aria-hidden="true"> · </span>
                   <button type="button" className="footer-link">Ayuda</button>
                 </p>
-                <p className="panel-footer-copy">© 2026 OpenRed</p>
+                <p className="panel-footer-copy">© 2026 OpenRed · Hecho en Guatemala 💙</p>
               </footer>
             </aside>
           )}
@@ -218,7 +262,7 @@ export default function App() {
                 </button>
               </div>
               <div className="drawer-body">
-                <MessagesPanel conversations={initialConversations} selectedName="Lucía" />
+                <MessagesPanel conversations={initialConversations} selectedName={user.name.split(' ')[0]} />
                 <div className="panel-spacer" />
                 <TrendsPanel trends={trends} />
               </div>

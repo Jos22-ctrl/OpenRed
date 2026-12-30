@@ -1,6 +1,6 @@
 import { MoreHorizontal, MessageSquare, Repeat2, Heart, Bookmark } from 'lucide-react';
 import type { Post } from '../data/types';
-import { avatarClass, getInitials } from '../data/avatar';
+import { getAvatarStyle, getInitials } from '../data/avatar';
 import VoiceNote from './VoiceNote';
 
 interface Props {
@@ -13,12 +13,14 @@ interface Props {
 
 export default function PostCard({ post, onLike, onRepost, onSave, onReply }: Props) {
   const a = post.author;
+  const initials = a.avatar || getInitials(a.name);
+  const avatarStyle = getAvatarStyle(initials);
   return (
     <article className="post-card">
       <div className="post-top">
         <div className="post-avatar-col">
-          <span className={`avatar ${avatarClass[a.avatar]}`} aria-hidden="true">
-            {getInitials(a.name)}
+          <span className="avatar" style={avatarStyle} aria-hidden="true">
+            {initials}
           </span>
         </div>
         <div className="post-main">

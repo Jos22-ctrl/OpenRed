@@ -1,13 +1,14 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-export type AvatarKey = 'AR' | 'LN' | 'MR' | 'ST';
+export type AvatarKey = string;
 
 export interface User {
   id: string;
   name: string;
   handle: string;
-  avatar: AvatarKey;
+  avatar: string;
   online?: boolean;
+  isGuest?: boolean;
 }
 
 export interface VoiceNoteData {

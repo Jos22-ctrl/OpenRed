@@ -1,18 +1,21 @@
-import { forwardRef, useEffect, useRef, useState } from 'react';
-import { Search, Bell, ChevronDown } from 'lucide-react';
-import type { ThemeMode } from '../data/types';
+import type { RefObject } from 'react';
+import { Search, Bell, ChevronDown, LogOut } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { Breakpoint } from '../hooks/useBreakpoint';
-import { currentUser } from '../data/sampleData';
-import { avatarClass, getInitials } from '../data/avatar';
+import type { ThemeMode } from '../data/types';
+import type { UserProfile } from '../lib/authTypes';
+import { getAvatarStyle, getInitials } from '../data/avatar';
 import ThemeSwitch from './ThemeSwitch';
 
 interface Props {
   bp: Breakpoint;
-  searchRef: React.RefObject<HTMLInputElement>;
+  searchRef: RefObject<HTMLInputElement>;
   themeMode: ThemeMode;
   onThemeChange: (m: ThemeMode) => void;
   onOpenMessages: () => void;
   unreadCount: number;
+  user: UserProfile;
+  onLogout: () => void;
 }
 
 function LogoMark() {
@@ -25,14 +28,13 @@ function LogoMark() {
   );
 }
 
-export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpenMessages, unreadCount }: Props) {
+export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpenMessages, unreadCount, user, onLogout }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const isMobile = bp === 'xs' || bp === 'mobile';
-  const isTabletV = bp === 'tabletV';
-  const showSearch = !isMobile; // on mobile we show icon-only search button that focuses? spec says bar has logo, search, bell, avatar
-  const showKbd = bp === 'desktop' || bp === 'wide'; // spec shows ⌘K on desktop; tablet 1180 has no shortcut
-  const showName = bp === 'desktop' || bp === 'wide' || bp === 'tabletH' || bp === 'tabletV';
+  const showSearch = !isMobile;
+  const showKbd = bp === 'desktop' || bp === 'wide';
+  const showName = !isMobile;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -47,6 +49,8 @@ export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpen
 
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const kbdLabel = isMac ? '⌘ K' : 'Ctrl K';
+  const initials = user.avatar || getInitials(user.name);
+  const avatarStyle = getAvatarStyle(initials);
 
   return (
     <header className="topbar">
@@ -79,7 +83,6 @@ export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpen
         )}
 
         <div className="topbar-right">
-          {!isMobile && null}
           <button className="icon-btn" aria-label={unreadCount > 0 ? `Notificaciones, ${unreadCount} nuevas` : 'Notificaciones'} onClick={onOpenMessages}>
             <Bell size={20} />
             {unreadCount > 0 && <span className="notif-dot" aria-hidden="true"></span>}
@@ -93,27 +96,35 @@ export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpen
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
             >
-              <span className={`avatar avatar-sm ${avatarClass[currentUser.avatar]}`} aria-hidden="true">
-                {getInitials(currentUser.name)}
+              <span className="avatar avatar-sm" style={avatarStyle} aria-hidden="true">
+                {initials}
               </span>
-              {(!isMobile) && <span className="user-menu-name">{currentUser.name}</span>}
+              {showName && <span className="user-menu-name">{user.name}</span>}
               <ChevronDown size={16} className="user-menu-caret" aria-hidden="true" />
             </button>
 
             {menuOpen && (
               <div className="menu-popover" role="menu" aria-label="Cuenta y tema">
+                <div className="menu-account">
+                  <p className="menu-account-name">{user.name}</p>
+                  <p className="menu-account-handle">@{user.handle}{user.isGuest ? ' · invitado' : ''}</p>
+                </div>
+                <div className="menu-divider" />
                 <ThemeSwitch value={themeMode} onChange={onThemeChange} />
                 <div className="menu-divider" />
                 <button type="button" className="menu-item" role="menuitem" onClick={() => { onOpenMessages(); setMenuOpen(false); }}>
                   <Bell size={16} aria-hidden="true" />
                   <span>Mensajes</span>
                 </button>
+                <button type="button" className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onLogout(); }}>
+                  <LogOut size={16} aria-hidden="true" />
+                  <span>{user.isGuest ? 'Salir del modo invitado' : 'Cerrar sesión'}</span>
+                </button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Hidden search input for mobile Ctrl+K focus target */}
         {isMobile && (
           <input ref={searchRef} className="sr-only" type="search" aria-label="Buscar en OpenRed" tabIndex={-1} />
         )}

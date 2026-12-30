@@ -1,6 +1,6 @@
 import { Phone, Video, Send } from 'lucide-react';
 import type { Conversation } from '../data/types';
-import { avatarClass, getInitials } from '../data/avatar';
+import { getAvatarStyle, getInitials } from '../data/avatar';
 
 interface Props {
   conversations: Conversation[];
@@ -20,40 +20,49 @@ export default function MessagesPanel({ conversations, selectedName }: Props) {
         </div>
       </div>
 
-      <ul className="conv-list">
-        {conversations.map((c) => {
-          const isSelected = !!c.selected;
-          return (
-            <li key={c.id}>
-              <button
-                type="button"
-                className={`conv-item ${isSelected ? 'selected' : ''}`}
-                aria-label={`Abrir conversación con ${c.user.name}`}
-                aria-current={isSelected ? 'true' : undefined}
-              >
-                <span className={`avatar avatar-sm ${avatarClass[c.user.avatar]}`} aria-hidden="true">
-                  {getInitials(c.user.name)}
-                </span>
-                <span className="conv-body">
-                  <span className="conv-top">
-                    <span className="conv-name">{c.user.name}</span>
-                    <span className="conv-time">{c.timeLabel}</span>
+      {conversations.length === 0 ? (
+        <div className="conv-empty">
+          <p className="conv-empty-title">Aún no hay mensajes</p>
+          <p className="conv-empty-text">Cuando tengas conversaciones, aparecerán aquí.</p>
+        </div>
+      ) : (
+        <ul className="conv-list">
+          {conversations.map((c) => {
+            const isSelected = !!c.selected;
+            const initials = c.user.avatar || getInitials(c.user.name);
+            const avatarStyle = getAvatarStyle(initials);
+            return (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  className={`conv-item ${isSelected ? 'selected' : ''}`}
+                  aria-label={`Abrir conversación con ${c.user.name}`}
+                  aria-current={isSelected ? 'true' : undefined}
+                >
+                  <span className="avatar avatar-sm" style={avatarStyle} aria-hidden="true">
+                    {initials}
                   </span>
-                  <span className="conv-preview-row">
-                    <span className="conv-preview">{c.preview}</span>
-                    {c.unread && <span className="unread-dot" aria-label="Sin leer"></span>}
+                  <span className="conv-body">
+                    <span className="conv-top">
+                      <span className="conv-name">{c.user.name}</span>
+                      <span className="conv-time">{c.timeLabel}</span>
+                    </span>
+                    <span className="conv-preview-row">
+                      <span className="conv-preview">{c.preview}</span>
+                      {c.unread && <span className="unread-dot" aria-label="Sin leer"></span>}
+                    </span>
                   </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <div className="conv-compose">
         <p className="conv-status">
           <span className="status-dot" aria-hidden="true"></span>
-          <span>{selectedName || selected?.user.name.split(' ')[0] || 'Lucía'} está en línea</span>
+          <span>{selectedName || (selected ? selected.user.name.split(' ')[0] : 'Comunidad')} en línea</span>
         </p>
         <div className="conv-actions">
           <button type="button" className="btn-action-soft">
