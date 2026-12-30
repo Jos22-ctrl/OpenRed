@@ -30,3 +30,6 @@ dist-ssr
 .env.local
 .env.*.local
 
+# Supabase CLI local state (contiene ref del proyecto)
+supabase/.temp
+
