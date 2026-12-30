@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { hasUsersCollection } from '../lib/appwrite';
+import AppwriteStatus from './AppwriteStatus';
 
 type Mode = 'login' | 'register';
 
 export default function AuthScreen() {
-  const { login, register, loginAsGuest, isConfigured } = useAuth();
+  const { login, register, loginAsGuest } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -76,10 +78,10 @@ export default function AuthScreen() {
           <h1 id="auth-title" className="auth-title">{title}</h1>
           <p className="auth-subtitle">{subtitle}</p>
 
-          {!isConfigured && (
+          {!hasUsersCollection && (
             <div className="auth-notice" role="status">
-              <strong>Modo demo (Appwrite no configurado)</strong>
-              <span>Puedes entrar como invitado. Para habilitar cuentas reales, configura las variables de Appwrite en un archivo <code>.env</code>.</span>
+              <strong>Colección de usuarios pendiente</strong>
+              <span>El SDK de Appwrite ya está configurado. Para entrar también por usuario y guardar perfiles, crea la colección <code>users</code> y completa <code>VITE_APPWRITE_DATABASE_ID</code> y <code>VITE_APPWRITE_USERS_COLLECTION_ID</code> en <code>.env</code>.</span>
             </div>
           )}
 
@@ -145,6 +147,7 @@ export default function AuthScreen() {
         </main>
 
         <footer className="auth-footer">
+          <AppwriteStatus />
           <p>OpenRed · Hecho en Guatemala <span className="auth-heart" aria-label="corazón azul">💙</span></p>
         </footer>
       </div>

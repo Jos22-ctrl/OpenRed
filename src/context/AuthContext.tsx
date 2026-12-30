@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { account, databases, appwriteConfig, isAppwriteConfigured, ID, Query } from '../lib/appwrite';
+import { account, databases, appwriteConfig, isAppwriteConfigured, hasUsersCollection, ID, Query } from '../lib/appwrite';
 import type { UserProfile } from '../lib/authTypes';
 
 interface AuthContextValue {
@@ -113,7 +113,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const value = identifier.trim();
     if (value.includes('@')) return value.toLowerCase();
     const { databaseId, usersCollectionId } = appwriteConfig;
-    if (!databaseId || !usersCollectionId) throw new Error('Appwrite no está configurado.');
+    if (!databaseId || !usersCollectionId) {
+      throw new Error('Para iniciar sesión por usuario, configura la colección users (VITE_APPWRITE_DATABASE_ID y VITE_APPWRITE_USERS_COLLECTION_ID). Por ahora usa tu correo.');
+    }
     const username = normalizeUsername(value);
     const res = await databases.listDocuments(databaseId, usersCollectionId, [
       Query.equal('username', username),
@@ -128,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const login = async (identifier: string, password: string) => {
-    if (!isAppwriteConfigured) throw new Error('Configura Appwrite en el archivo .env para iniciar sesión.');
+    if (!isAppwriteConfigured) throw new Error('Appwrite no está configurado.');
     const email = await resolveEmail(identifier);
     // clear any existing session
     try { await account.deleteSession('current'); } catch { /* no session */ }
@@ -140,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const register = async (name: string, username: string, email: string, password: string) => {
-    if (!isAppwriteConfigured) throw new Error('Configura Appwrite en el archivo .env para crear una cuenta.');
+    if (!isAppwriteConfigured) throw new Error('Appwrite no está configurado.');
     const cleanName = name.trim();
     const cleanUsername = normalizeUsername(username);
     const cleanEmail = email.trim().toLowerCase();
@@ -151,28 +153,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (password.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres.');
 
     const { databaseId, usersCollectionId } = appwriteConfig;
-    if (!databaseId || !usersCollectionId) throw new Error('Falta configurar la base de datos de Appwrite.');
+    const canStoreProfile = hasUsersCollection;
 
-    // Ensure username is unique
-    const existing = await databases.listDocuments(databaseId, usersCollectionId, [
-      Query.equal('username', cleanUsername),
-      Query.limit(1),
-    ]);
-    if (existing.documents.length > 0) {
-      throw new Error('Ese nombre de usuario ya está en uso.');
+    if (canStoreProfile) {
+      // Ensure username is unique
+      const existing = await databases.listDocuments(databaseId!, usersCollectionId!, [
+        Query.equal('username', cleanUsername),
+        Query.limit(1),
+      ]);
+      if (existing.documents.length > 0) {
+        throw new Error('Ese nombre de usuario ya está en uso.');
+      }
     }
 
     const acc = await account.create(ID.unique(), cleanEmail, password, cleanName);
     try { await account.deleteSession('current'); } catch { /* ignore */ }
     await account.createEmailPasswordSession(cleanEmail, password);
 
-    await databases.createDocument(databaseId, usersCollectionId, ID.unique(), {
-      userId: acc.$id,
-      name: cleanName,
-      username: cleanUsername,
-      email: cleanEmail,
-      avatar: makeAvatar(cleanName),
-    });
+    if (canStoreProfile) {
+      try {
+        await databases.createDocument(databaseId!, usersCollectionId!, ID.unique(), {
+          userId: acc.$id,
+          name: cleanName,
+          username: cleanUsername,
+          email: cleanEmail,
+          avatar: makeAvatar(cleanName),
+        });
+      } catch (err) {
+        console.warn('[OpenRed] No se pudo guardar el perfil en Appwrite:', err);
+      }
+    }
 
     const profile: UserProfile = {
       id: acc.$id,

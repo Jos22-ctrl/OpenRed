@@ -1883,3 +1883,31 @@ img, video, svg, canvas { max-width: 100%; }
   .auth-title { font-size: 1.6rem; }
   .auth-page { padding: 20px 14px; }
 }
+/* ============ APPWRITE PING STATUS ============ */
+.appwrite-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: var(--r-pill);
+  background: var(--field);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.appwrite-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--muted);
+  flex-shrink: 0;
+}
+.appwrite-status.ok { color: var(--online); background: var(--online-bg); }
+.appwrite-status.ok .appwrite-status-dot { background: var(--online); }
+.appwrite-status.error { color: var(--danger); background: var(--danger-soft); }
+.appwrite-status.error .appwrite-status-dot { background: var(--danger); }
+.menu-appwrite-status { padding: 6px 10px; }
+.menu-appwrite-status .appwrite-status { width: 100%; justify-content: flex-start; }
+.auth-footer .appwrite-status { margin-bottom: 12px; }
