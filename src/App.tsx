@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 import { AppContext, type NavKey } from './data/appContext';
-import { conversations as initialConversations, trends } from './data/sampleData';
-import type { Post, FeedTab } from './data/types';
+import { trends } from './data/sampleData';
+import type { Conversation, Post, FeedTab } from './data/types';
 import { useTheme } from './hooks/useTheme';
 import { useBreakpoint } from './hooks/useBreakpoint';
 import { useAuth } from './context/AuthContext';
+import { isSupabaseConfigured } from './lib/supabase';
+import {
+  fetchPosts,
+  publishPost,
+  setPostReaction,
+  fetchConversations,
+  sendMessage,
+  subscribeToMessages,
+} from './lib/supabaseApi';
 import TopBar from './components/TopBar';
 import SideNav from './components/SideNav';
 import BottomNav from './components/BottomNav';
@@ -19,17 +28,22 @@ import AuthScreen from './components/AuthScreen';
 import { MessageSquare, Phone, Video, Search } from 'lucide-react';
 
 export default function App() {
-  const { user, loading, logout } = useAuth();
+  const { user, isLocalGuest, loading, logout } = useAuth();
   const { mode, setMode } = useTheme();
   const bp = useBreakpoint();
   const [activeNav, setActiveNav] = useState<NavKey>('inicio');
   const [tab, setTab] = useState<FeedTab>('para-ti');
   const [posts, setPosts] = useState<Post[]>([]);
-  const [followingPosts] = useState<Post[]>([]);
+  const [followingPosts, setFollowingPosts] = useState<Post[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>();
   const [announcement, setAnnouncement] = useState('');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'messages' | 'trends'>('none');
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const canPersist = Boolean(isSupabaseConfigured && user && !isLocalGuest);
+  const userId = canPersist && user ? user.id : undefined;
 
   const announce = useCallback((msg: string) => {
     setAnnouncement('');
@@ -48,6 +62,48 @@ export default function App() {
     }
   }, [bp]);
 
+  const refreshPosts = useCallback(async (viewerId?: string) => {
+    if (!viewerId) return;
+    try {
+      const [all, following] = await Promise.all([
+        fetchPosts({ viewerId }),
+        fetchPosts({ followingOnly: true, viewerId }),
+      ]);
+      setPosts(all);
+      setFollowingPosts(following);
+    } catch (err) {
+      console.error('[OpenRed] No se pudo cargar el feed:', err);
+    }
+  }, []);
+
+  const refreshConversations = useCallback(async (viewerId?: string, selectedId?: string) => {
+    if (!viewerId) return;
+    try {
+      const list = await fetchConversations(viewerId, selectedId);
+      setConversations(list);
+    } catch (err) {
+      console.error('[OpenRed] No se pudieron cargar las conversaciones:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setPosts([]);
+      setFollowingPosts([]);
+      setConversations([]);
+      return;
+    }
+    void refreshPosts(userId);
+    void refreshConversations(userId, selectedConversationId);
+  }, [userId, refreshPosts, refreshConversations, selectedConversationId]);
+
+  useEffect(() => {
+    if (!userId || !selectedConversationId) return;
+    return subscribeToMessages(selectedConversationId, () => {
+      void refreshConversations(userId, selectedConversationId);
+    });
+  }, [userId, selectedConversationId, refreshConversations]);
+
   // Ctrl/Cmd+K focuses search
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -60,46 +116,113 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const handlePublish = useCallback((text: string, voice?: { durationSec: number; src?: string }) => {
+  const handlePublish = useCallback(async (text: string, voice?: { durationSec: number; src?: string }) => {
     if (!user) return;
-    const newPost: Post = {
-      id: 'p-' + Date.now(),
-      author: {
-        id: user.id,
-        name: user.name,
-        handle: user.handle,
-        avatar: user.avatar,
-        online: true,
-        isGuest: user.isGuest,
-      },
-      timeLabel: 'Ahora',
-      text,
-      voice: voice ? { id: 'v-' + Date.now(), durationSec: voice.durationSec, src: voice.src } : undefined,
-      replies: 0,
-      reposts: 0,
-      likes: 0,
-      liked: false,
-      reposted: false,
-      saved: false,
-    };
-    setPosts((prev) => [newPost, ...prev]);
-    announce('Publicación compartida.');
-  }, [announce, user]);
+    if (!userId) {
+      const newPost: Post = {
+        id: 'p-' + Date.now(),
+        author: {
+          id: user.id,
+          name: user.name,
+          handle: user.handle,
+          avatar: user.avatar,
+          online: true,
+          isGuest: user.isGuest,
+        },
+        timeLabel: 'Ahora',
+        text,
+        voice: voice ? { id: 'v-' + Date.now(), durationSec: voice.durationSec, src: voice.src } : undefined,
+        replies: 0,
+        reposts: 0,
+        likes: 0,
+        liked: false,
+        reposted: false,
+        saved: false,
+      };
+      setPosts((prev) => [newPost, ...prev]);
+      announce('Publicación compartida.');
+      return;
+    }
+    try {
+      const newPost = await publishPost(text, voice, userId);
+      setPosts((prev) => [newPost, ...prev]);
+      announce('Publicación compartida.');
+    } catch (err: any) {
+      console.error('[OpenRed] No se pudo publicar:', err);
+      announce(`No se pudo publicar: ${err?.message || 'intenta de nuevo.'}`);
+    }
+  }, [announce, user, userId]);
 
   const toggleLike = useCallback((id: string) => {
-    setPosts((prev) => prev.map((p) => p.id === id ? { ...p, liked: !p.liked, likes: p.liked ? p.likes - 1 : p.likes + 1 } : p));
-  }, []);
+    const target = posts.find((p) => p.id === id);
+    if (!target) return;
+    const next = !target.liked;
+    setPosts((prev) => prev.map((p) => p.id === id
+      ? { ...p, liked: next, likes: p.likes + (next ? 1 : -1) }
+      : p));
+    if (userId) {
+      void setPostReaction('likes', id, userId, next).catch((err) => {
+        console.error('[OpenRed] No se pudo actualizar el gusto:', err);
+        setPosts((prev) => prev.map((p) => p.id === id
+          ? { ...p, liked: !next, likes: p.likes + (next ? -1 : 1) }
+          : p));
+      });
+    }
+  }, [posts, userId]);
+
   const toggleRepost = useCallback((id: string) => {
-    setPosts((prev) => prev.map((p) => p.id === id ? { ...p, reposted: !p.reposted, reposts: p.reposted ? p.reposts - 1 : p.reposts + 1 } : p));
-  }, []);
+    const target = posts.find((p) => p.id === id);
+    if (!target) return;
+    const next = !target.reposted;
+    setPosts((prev) => prev.map((p) => p.id === id
+      ? { ...p, reposted: next, reposts: p.reposts + (next ? 1 : -1) }
+      : p));
+    if (userId) {
+      void setPostReaction('reposts', id, userId, next).catch((err) => {
+        console.error('[OpenRed] No se pudo actualizar la repetición:', err);
+        setPosts((prev) => prev.map((p) => p.id === id
+          ? { ...p, reposted: !next, reposts: p.reposts + (next ? -1 : 1) }
+          : p));
+      });
+    }
+  }, [posts, userId]);
+
   const toggleSave = useCallback((id: string) => {
-    setPosts((prev) => prev.map((p) => p.id === id ? { ...p, saved: !p.saved } : p));
+    const target = posts.find((p) => p.id === id);
+    if (!target) return;
+    const next = !target.saved;
+    setPosts((prev) => prev.map((p) => p.id === id ? { ...p, saved: next } : p));
+    if (userId) {
+      void setPostReaction('bookmarks', id, userId, next).catch((err) => {
+        console.error('[OpenRed] No se pudo actualizar el guardado:', err);
+        setPosts((prev) => prev.map((p) => p.id === id ? { ...p, saved: !next } : p));
+      });
+    }
     announce('Guardado actualizado.');
-  }, [announce]);
+  }, [announce, posts, userId]);
+
+  const handleSendMessage = useCallback(async (text: string) => {
+    if (!userId) return;
+    const conversationId = selectedConversationId || conversations[0]?.id;
+    if (!conversationId) {
+      announce('Selecciona una conversación para escribir.');
+      return;
+    }
+    try {
+      await sendMessage(conversationId, userId, text);
+      await refreshConversations(userId, conversationId);
+    } catch (err: any) {
+      console.error('[OpenRed] No se pudo enviar el mensaje:', err);
+      announce(`No se pudo enviar el mensaje: ${err?.message || 'intenta de nuevo.'}`);
+    }
+  }, [announce, conversations, refreshConversations, selectedConversationId, userId]);
 
   const handleLogout = useCallback(async () => {
     await logout();
     setPosts([]);
+    setFollowingPosts([]);
+    setConversations([]);
+    setSelectedConversationId(undefined);
     setActiveNav('inicio');
     setMobilePanel('none');
     announce('Sesión cerrada.');
@@ -134,7 +257,9 @@ export default function App() {
   const showSideNav = isDesktop;
   const showRail = isRail;
   const showBottomNav = isMobile;
-  const unreadCount = initialConversations.filter((c) => c.unread).length;
+  const unreadCount = conversations.filter((c) => c.unread).length;
+  const activeConversation = conversations.find((c) => c.id === selectedConversationId) || conversations[0];
+  const selectedName = activeConversation ? activeConversation.user.name.split(' ')[0] : user.name.split(' ')[0];
 
   const visiblePosts = tab === 'para-ti' ? posts : followingPosts;
 
@@ -174,7 +299,7 @@ export default function App() {
 
               <WelcomeBanner bp={bp} />
 
-              <Composer ref={composerRef} onPublish={handlePublish} user={user} />
+              <Composer ref={composerRef} onPublish={(text, voice) => { void handlePublish(text, voice); }} user={user} />
 
               {isMobile && (
                 <div className="mobile-quick-row" aria-label="Accesos rápidos">
@@ -233,7 +358,13 @@ export default function App() {
           {showRightPanel && (
             <aside className="right-panel" aria-label="Tu comunidad">
               <p className="panel-eyebrow">TU COMUNIDAD</p>
-              <MessagesPanel conversations={initialConversations} selectedName={user.name.split(' ')[0]} />
+              <MessagesPanel
+                conversations={conversations}
+                selectedName={selectedName}
+                selectedId={activeConversation?.id}
+                onSelectConversation={setSelectedConversationId}
+                onSendMessage={(text) => { void handleSendMessage(text); }}
+              />
               <div className="panel-spacer" />
               <TrendsPanel trends={trends} />
               <footer className="panel-footer">
@@ -262,7 +393,13 @@ export default function App() {
                 </button>
               </div>
               <div className="drawer-body">
-                <MessagesPanel conversations={initialConversations} selectedName={user.name.split(' ')[0]} />
+                <MessagesPanel
+                  conversations={conversations}
+                  selectedName={selectedName}
+                  selectedId={activeConversation?.id}
+                  onSelectConversation={setSelectedConversationId}
+                  onSendMessage={(text) => { void handleSendMessage(text); }}
+                />
                 <div className="panel-spacer" />
                 <TrendsPanel trends={trends} />
               </div>

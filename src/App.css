@@ -1884,7 +1884,7 @@ img, video, svg, canvas { max-width: 100%; }
   .auth-page { padding: 20px 14px; }
 }
 /* ============ APPWRITE PING STATUS ============ */
-.appwrite-status {
+.backend-status {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1897,17 +1897,17 @@ img, video, svg, canvas { max-width: 100%; }
   font-weight: 500;
   line-height: 1.35;
 }
-.appwrite-status-dot {
+.backend-status-dot {
   width: 8px;
   height: 8px;
   border-radius: var(--r-pill);
   background: var(--muted);
   flex-shrink: 0;
 }
-.appwrite-status.ok { color: var(--online); background: var(--online-bg); }
-.appwrite-status.ok .appwrite-status-dot { background: var(--online); }
-.appwrite-status.error { color: var(--danger); background: var(--danger-soft); }
-.appwrite-status.error .appwrite-status-dot { background: var(--danger); }
-.menu-appwrite-status { padding: 6px 10px; }
-.menu-appwrite-status .appwrite-status { width: 100%; justify-content: flex-start; }
-.auth-footer .appwrite-status { margin-bottom: 12px; }
+.backend-status.ok { color: var(--online); background: var(--online-bg); }
+.backend-status.ok .backend-status-dot { background: var(--online); }
+.backend-status.error { color: var(--danger); background: var(--danger-soft); }
+.backend-status.error .backend-status-dot { background: var(--danger); }
+.menu-backend-status { padding: 6px 10px; }
+.menu-backend-status .backend-status { width: 100%; justify-content: flex-start; }
+.auth-footer .backend-status { margin-bottom: 12px; }

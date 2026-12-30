@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Phone, Video, Send } from 'lucide-react';
 import type { Conversation } from '../data/types';
 import { getAvatarStyle, getInitials } from '../data/avatar';
@@ -5,11 +6,28 @@ import { getAvatarStyle, getInitials } from '../data/avatar';
 interface Props {
   conversations: Conversation[];
   selectedName?: string;
+  selectedId?: string;
+  onSelectConversation?: (id: string) => void;
+  onSendMessage?: (text: string) => void;
 }
 
-export default function MessagesPanel({ conversations, selectedName }: Props) {
+export default function MessagesPanel({
+  conversations,
+  selectedName,
+  selectedId,
+  onSelectConversation,
+  onSendMessage,
+}: Props) {
+  const [draft, setDraft] = useState('');
   const unread = conversations.filter((c) => c.unread).length;
-  const selected = conversations.find((c) => c.selected) || conversations[0];
+  const selected = conversations.find((c) => c.selected || c.id === selectedId) || conversations[0];
+
+  const submit = () => {
+    const text = draft.trim();
+    if (!text || !onSendMessage) return;
+    onSendMessage(text);
+    setDraft('');
+  };
 
   return (
     <section className="panel-card messages-panel" aria-label="Mensajes">
@@ -28,7 +46,7 @@ export default function MessagesPanel({ conversations, selectedName }: Props) {
       ) : (
         <ul className="conv-list">
           {conversations.map((c) => {
-            const isSelected = !!c.selected;
+            const isSelected = c.selected || c.id === selectedId;
             const initials = c.user.avatar || getInitials(c.user.name);
             const avatarStyle = getAvatarStyle(initials);
             return (
@@ -36,6 +54,7 @@ export default function MessagesPanel({ conversations, selectedName }: Props) {
                 <button
                   type="button"
                   className={`conv-item ${isSelected ? 'selected' : ''}`}
+                  onClick={() => onSelectConversation?.(c.id)}
                   aria-label={`Abrir conversación con ${c.user.name}`}
                   aria-current={isSelected ? 'true' : undefined}
                 >
@@ -80,8 +99,11 @@ export default function MessagesPanel({ conversations, selectedName }: Props) {
             className="conv-input"
             placeholder="Escribe un mensaje..."
             aria-label="Escribe un mensaje"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
           />
-          <button type="button" className="send-btn" aria-label="Enviar mensaje">
+          <button type="button" className="send-btn" onClick={submit} aria-label="Enviar mensaje">
             <Send size={16} aria-hidden="true" />
           </button>
         </div>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { hasUsersCollection } from '../lib/appwrite';
-import AppwriteStatus from './AppwriteStatus';
+import { isSupabaseConfigured } from '../lib/supabase';
+import BackendStatus from './BackendStatus';
 
 type Mode = 'login' | 'register';
 
@@ -78,10 +78,10 @@ export default function AuthScreen() {
           <h1 id="auth-title" className="auth-title">{title}</h1>
           <p className="auth-subtitle">{subtitle}</p>
 
-          {!hasUsersCollection && (
+          {!isSupabaseConfigured && (
             <div className="auth-notice" role="status">
-              <strong>Colección de usuarios pendiente</strong>
-              <span>El SDK de Appwrite ya está configurado. Para entrar también por usuario y guardar perfiles, crea la colección <code>users</code> y completa <code>VITE_APPWRITE_DATABASE_ID</code> y <code>VITE_APPWRITE_USERS_COLLECTION_ID</code> en <code>.env</code>.</span>
+              <strong>Supabase sin configurar</strong>
+              <span>Completa <code>VITE_SUPABASE_URL</code> y <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> en <code>.env</code>. Mientras tanto puedes entrar como invitado.</span>
             </div>
           )}
 
@@ -140,14 +140,14 @@ export default function AuthScreen() {
             <span className="auth-divider-line" aria-hidden="true"></span>
           </div>
 
-          <button type="button" className="auth-guest-btn" onClick={loginAsGuest}>
+          <button type="button" className="auth-guest-btn" onClick={() => { void loginAsGuest(); }}>
             Entrar como invitado
           </button>
           <p className="auth-guest-note">Podrás explorar OpenRed sin crear una cuenta.</p>
         </main>
 
         <footer className="auth-footer">
-          <AppwriteStatus />
+          <BackendStatus />
           <p>OpenRed · Hecho en Guatemala <span className="auth-heart" aria-label="corazón azul">💙</span></p>
         </footer>
       </div>
@@ -157,13 +157,18 @@ export default function AuthScreen() {
 
 function humanizeError(message: string): string {
   const m = message.toLowerCase();
-  if (m.includes('invalid credentials') || m.includes('invalid email or password') || m.includes('password')) {
-    if (m.includes('at least 8')) return message;
+  if (m.includes('invalid login credentials') || m.includes('invalid email or password')) {
     return 'Correo/usuario o contraseña incorrectos.';
   }
-  if (m.includes('user with the same email') || m.includes('already exists')) return 'Ya existe una cuenta con ese correo.';
-  if (m.includes('rate limit')) return 'Demasiados intentos. Espera un momento y vuelve a intentar.';
-  if (m.includes('network') || m.includes('fetch')) return 'No se pudo conectar. Revisa tu conexión.';
-  if (m.includes('no se encontró') || m.includes('usuario ya está') || m.includes('appwrite no está') || m.includes('configura')) return message;
+  if (m.includes('user already registered') || m.includes('already registered')) {
+    return 'Ya existe una cuenta con ese correo.';
+  }
+  if (m.includes('email not confirmed')) return 'Confirma tu correo antes de iniciar sesión.';
+  if (m.includes('at least 8')) return 'La contraseña debe tener al menos 8 caracteres.';
+  if (m.includes('rate limit') || m.includes('too many')) return 'Demasiados intentos. Espera un momento y vuelve a intentar.';
+  if (m.includes('network') || m.includes('fetch') || m.includes('failed to fetch')) {
+    return 'No se pudo conectar. Revisa tu conexión.';
+  }
+  if (m.includes('no se encontró') || m.includes('ya está en uso') || m.includes('configura') || m.includes('revisa tu correo')) return message;
   return message || 'Ocurrió un error. Intenta de nuevo.';
 }

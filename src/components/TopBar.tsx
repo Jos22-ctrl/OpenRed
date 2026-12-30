@@ -6,7 +6,7 @@ import type { ThemeMode } from '../data/types';
 import type { UserProfile } from '../lib/authTypes';
 import { getAvatarStyle, getInitials } from '../data/avatar';
 import ThemeSwitch from './ThemeSwitch';
-import AppwriteStatus from './AppwriteStatus';
+import BackendStatus from './BackendStatus';
 
 interface Props {
   bp: Breakpoint;
@@ -111,7 +111,7 @@ export default function TopBar({ bp, searchRef, themeMode, onThemeChange, onOpen
                   <p className="menu-account-handle">@{user.handle}{user.isGuest ? ' · invitado' : ''}</p>
                 </div>
                 <div className="menu-divider" />
-                <div className="menu-appwrite-status"><AppwriteStatus /></div>
+                <div className="menu-backend-status"><BackendStatus /></div>
                 <div className="menu-divider" />
                 <ThemeSwitch value={themeMode} onChange={onThemeChange} />
                 <div className="menu-divider" />
