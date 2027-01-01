@@ -7,6 +7,8 @@
 
 Hecho en Guatemala 💙
 
+🌐 Web: https://openred-x21.vercel.app/
+
 ## Características
 
 - Cuenta básica (usuario + clave, sin correo)
