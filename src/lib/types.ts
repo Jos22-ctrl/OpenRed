@@ -32,3 +32,22 @@ export type AuthUser = {
   id: string;
   username: string;
 };
+
+export type PollOption = { label: string; votes: number };
+export type Poll = {
+  id: string;
+  question: string;
+  options: PollOption[];
+  createdAt: number;
+  mine: boolean;
+  userVote?: number | null;
+  userId?: string | null;
+};
+export type PollRow = {
+  id: string;
+  user_id?: string | null;
+  question: string;
+  options: PollOption[];
+  created_at: string;
+};
+

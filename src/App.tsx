@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase, supabaseConfigured } from "./lib/supabase";
-import type { Category, Mood, Opinion, OpinionRow, Reaction } from "./lib/types";
+import type { Category, Mood, Opinion, OpinionRow, Reaction, Poll, PollRow } from "./lib/types";
 import type { User } from "@supabase/supabase-js";
 
 const STORAGE_KEY = "openred_opinions_v2";
@@ -8,6 +8,8 @@ const STORAGE_KEY = "openred_opinions_v2";
 try { localStorage.removeItem("openred_opinions_v1"); } catch {}
 const REACTIONS_KEY = "openred_reactions_v1";
 const MINE_KEY = "openred_mine_v1";
+const POLLS_KEY = "openred_polls_v1";
+const POLL_VOTES_KEY = "openred_poll_votes_v1";
 const LOCAL_USER_KEY = "openred_local_user_v1";
 const LOCAL_USERS_KEY = "openred_local_users_v1";
 
@@ -40,6 +42,14 @@ function loadOpinions(): Opinion[] { const list = loadLocal<Opinion[]>(STORAGE_K
 function rowToOpinion(row: OpinionRow, mineIds: string[], reactions: Record<string, Reaction>, currentUserId?: string | null): Opinion {
   const mine = currentUserId ? row.user_id === currentUserId : mineIds.includes(row.id);
   return { id: row.id, text: row.text, category: row.category, mood: row.mood, createdAt: new Date(row.created_at).getTime(), support: row.support_count ?? 0, relate: row.relate_count ?? 0, care: row.care_count ?? 0, mine, userReaction: reactions[row.id] ?? null, userId: row.user_id ?? null };
+}
+
+function loadPolls(): Poll[] { const list = loadLocal<Poll[]>(POLLS_KEY, []); return Array.isArray(list) ? list : []; }
+function loadPollVotes(): Record<string, number> { return loadLocal<Record<string, number>>(POLL_VOTES_KEY, {}); }
+function savePollVotes(map: Record<string, number>) { saveLocal(POLL_VOTES_KEY, map); }
+function rowToPoll(row: PollRow, votes: Record<string, number>, currentUserId?: string | null): Poll {
+  const opts = Array.isArray(row.options) ? row.options.map((o: any) => ({ label: String((o as any)?.label ?? ""), votes: Number((o as any)?.votes ?? 0) })) : [];
+  return { id: row.id, question: row.question, options: opts, createdAt: new Date(row.created_at).getTime(), mine: currentUserId ? row.user_id === currentUserId : false, userVote: typeof votes[row.id] === "number" ? votes[row.id] : null, userId: row.user_id ?? null };
 }
 
 function timeAgo(ts: number): string {
@@ -84,6 +94,12 @@ export default function App() {
   const [loading, setLoading] = useState(supabaseConfigured);
   const [usingRemote, setUsingRemote] = useState(supabaseConfigured);
 
+  // Encuestas
+  const [polls, setPolls] = useState<Poll[]>(() => loadPolls());
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+  const [pollsLoading, setPollsLoading] = useState(supabaseConfigured);
+
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [localUser, setLocalUser] = useState<LocalUser | null>(() => loadLocal<LocalUser | null>(LOCAL_USER_KEY, null));
   const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
@@ -100,6 +116,7 @@ export default function App() {
 
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 3000); return () => clearTimeout(t); }, [notice]);
   useEffect(() => { if (!usingRemote) saveLocal(STORAGE_KEY, opinions); }, [opinions, usingRemote]);
+  useEffect(() => { if (!usingRemote) saveLocal(POLLS_KEY, polls); }, [polls, usingRemote]);
 
   useEffect(() => {
     if (!supabaseConfigured || !supabase) return;
@@ -155,6 +172,52 @@ export default function App() {
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "opinions" }, (payload) => {
         const old = payload.old as { id: string };
         setOpinions((prev) => prev.filter((o) => o.id !== old.id));
+      })
+      .subscribe();
+    return () => { sb.removeChannel(channel); };
+  }, [usingRemote, currentUserId]);
+  // Load polls
+  useEffect(() => {
+    if (!supabaseConfigured || !supabase) { setPollsLoading(false); return; }
+    let cancelled = false;
+    (async () => {
+      setPollsLoading(true);
+      const { data, error } = await supabase
+        .from("polls")
+        .select("id,user_id,question,options,created_at")
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (cancelled) return;
+      if (error) {
+        console.warn("Polls load error:", error.message);
+        setPolls(loadPolls());
+      } else {
+        const votes = loadPollVotes();
+        setPolls((data as PollRow[]).map((r) => rowToPoll(r, votes, currentUserId)));
+      }
+      setPollsLoading(false);
+    })();
+    return () => { cancelled = true; };
+  }, [currentUserId]);
+
+  // Realtime polls
+  useEffect(() => {
+    if (!usingRemote || !supabase) return;
+    const sb = supabase;
+    const channel = sb
+      .channel("openred-polls")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "polls" }, (payload) => {
+        const row = payload.new as PollRow;
+        const votes = loadPollVotes();
+        setPolls((prev) => prev.some((p) => p.id === row.id) ? prev : [rowToPoll(row, votes, currentUserId), ...prev]);
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "polls" }, (payload) => {
+        const row = payload.new as PollRow;
+        setPolls((prev) => prev.map((p) => p.id === row.id ? { ...p, question: row.question, options: (row.options || []).map((o:any)=>({label:String(o?.label ?? ''), votes:Number(o?.votes ?? 0)})) } : p));
+      })
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "polls" }, (payload) => {
+        const old = payload.old as { id: string };
+        setPolls((prev) => prev.filter((p) => p.id !== old.id));
       })
       .subscribe();
     return () => { sb.removeChannel(channel); };
@@ -309,6 +372,66 @@ export default function App() {
     setNotice("Tu opinión fue eliminada.");
   }
 
+
+  async function createPoll() {
+    if (!isLoggedIn) { setAuthOpen(true); setNotice("Inicia sesión para crear una encuesta."); return; }
+    const question = pollQuestion.trim();
+    const opts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (question.length < 5) { setNotice("Escribe una pregunta más clara (mínimo 5 caracteres)."); return; }
+    if (opts.length < 2) { setNotice("Agrega al menos 2 opciones."); return; }
+    if (opts.length > 6) { setNotice("Máximo 6 opciones."); return; }
+    const options = opts.map((label) => ({ label, votes: 0 }));
+
+    if (usingRemote && supabase) {
+      if (!authUser) { setAuthOpen(true); return; }
+      const { data, error } = await supabase
+        .from("polls")
+        .insert({ question, options, user_id: authUser.id })
+        .select("id,user_id,question,options,created_at")
+        .single();
+      if (error) { console.warn(error.message); setNotice("No se pudo crear la encuesta. Ejecuta el SQL actualizado en Supabase (tabla polls)."); return; }
+      const row = data as PollRow;
+      const votes = loadPollVotes();
+      setPolls((prev) => prev.some((p) => p.id === row.id) ? prev : [rowToPoll(row, votes, authUser.id), ...prev]);
+    } else {
+      const p: Poll = { id: uid(), question, options, createdAt: Date.now(), mine: true, userVote: null, userId: localUser?.username ?? null };
+      setPolls((prev) => [p, ...prev]);
+    }
+    setPollQuestion("");
+    setPollOptions(["", ""]);
+    setNotice("Encuesta publicada.");
+  }
+
+  async function votePoll(pollId: string, optionIndex: number) {
+    const poll = polls.find((p) => p.id === pollId);
+    if (!poll) return;
+    if (poll.userVote !== null && poll.userVote !== undefined) { setNotice("Ya votaste en esta encuesta."); return; }
+    setPolls((prev) => prev.map((p) => {
+      if (p.id !== pollId) return p;
+      const options = p.options.map((o, i) => i === optionIndex ? { ...o, votes: o.votes + 1 } : o);
+      return { ...p, options, userVote: optionIndex };
+    }));
+    const votes = loadPollVotes(); votes[pollId] = optionIndex; savePollVotes(votes);
+
+    if (usingRemote && supabase) {
+      const { data, error } = await supabase.rpc("vote_poll", { poll_id: pollId, option_index: optionIndex });
+      if (error) {
+        console.warn(error.message);
+        setPolls((prev) => prev.map((p) => {
+          if (p.id !== pollId) return p;
+          const options = p.options.map((o, i) => i === optionIndex ? { ...o, votes: Math.max(0, o.votes - 1) } : o);
+          return { ...p, options, userVote: null };
+        }));
+        const v = loadPollVotes(); delete v[pollId]; savePollVotes(v);
+        setNotice("No se pudo registrar tu voto.");
+        return;
+      }
+      if (data) {
+        const row = data as PollRow;
+        setPolls((prev) => prev.map((p) => p.id === pollId ? { ...p, options: (row.options || []).map((o:any)=>({label:String(o?.label ?? ''), votes:Number(o?.votes ?? 0)})) } : p));
+      }
+    }
+  }
   const remaining = MAX_CHARS - text.length;
 
   return (
@@ -502,6 +625,135 @@ export default function App() {
             <p className="mt-8 text-center text-xs text-[#a39b92]">
               Mostrando {filtered.length} {filtered.length === 1 ? "opinión" : "opiniones"}{filter !== "todas" ? ` en ${CATEGORY_META[filter].label.toLowerCase()}` : ""}.
             </p>
+
+
+            {/* ENCUESTAS */}
+            <section className="mt-10 rounded-3xl border border-[#f2c9a9] bg-gradient-to-br from-[#fff3e8] via-[#fff8f2] to-[#ffe9d6] p-5 sm:p-6 shadow-soft">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="inline-flex items-center gap-2 rounded-full bg-white/70 border border-[#f3d6bf] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#c65a2a]">
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#ff7a45]" />
+                    Nuevo
+                  </p>
+                  <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-[#7a2e12]">Encuestas</h2>
+                  <p className="mt-1 text-sm text-[#8a4a2f]">Lanza una pregunta rápida y deja que la gente vote de forma anónima.</p>
+                </div>
+                <div className="text-xs text-[#a15a3a] bg-white/60 border border-[#f3d6bf] rounded-full px-3 py-1.5 w-fit">
+                  {polls.length} {polls.length === 1 ? "encuesta" : "encuestas"}
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="rounded-2xl bg-white/80 border border-[#f3d6bf] p-4 sm:p-5">
+                  <h3 className="font-display text-base font-semibold text-[#7a2e12]">Crear encuesta</h3>
+                  <p className="mt-1 text-xs text-[#8a5a42]">Tu usuario no se muestra. Solo se publica la pregunta.</p>
+
+                  <label className="block mt-4">
+                    <span className="mb-1.5 block text-xs font-medium text-[#7a4a34]">Pregunta</span>
+                    <input
+                      value={pollQuestion}
+                      onChange={(e) => setPollQuestion(e.target.value)}
+                      placeholder="¿Qué tema te gustaría ver más en OpenRed?"
+                      className="w-full rounded-xl border border-[#f0d6c6] bg-[#fffaf7] px-3 py-2.5 text-sm text-ink placeholder:text-[#b89a8a] outline-none focus:border-[#efb48f] focus:ring-2 focus:ring-[#fde6d8]"
+                      maxLength={160}
+                    />
+                  </label>
+
+                  <div className="mt-3 space-y-2">
+                    <span className="block text-xs font-medium text-[#7a4a34]">Opciones</span>
+                    {pollOptions.map((opt, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
+                        <input
+                          value={opt}
+                          onChange={(e) => {
+                            const next = [...pollOptions];
+                            next[idx] = e.target.value;
+                            setPollOptions(next);
+                          }}
+                          placeholder={`Opción ${idx + 1}`}
+                          className="w-full rounded-xl border border-[#f0d6c6] bg-[#fffaf7] px-3 py-2 text-sm text-ink placeholder:text-[#b89a8a] outline-none focus:border-[#efb48f] focus:ring-2 focus:ring-[#fde6d8]"
+                          maxLength={60}
+                        />
+                        {pollOptions.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => setPollOptions(pollOptions.filter((_, i) => i !== idx))}
+                            className="rounded-lg border border-[#f0d6c6] bg-white px-2.5 py-2 text-xs text-[#a15a3a] hover:bg-[#fff3ea]"
+                            aria-label="Quitar opción"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {pollOptions.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() => setPollOptions([...pollOptions, ""])}
+                        className="text-xs font-medium text-[#c65a2a] hover:text-[#a8461d]"
+                      >
+                        + Agregar opción
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={createPoll}
+                    className="mt-4 w-full rounded-xl bg-[#e86a3a] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#d85c2e] active:scale-[0.99]"
+                  >
+                    Publicar encuesta
+                  </button>
+                  {!isLoggedIn && <p className="mt-2 text-[11px] text-[#9a5a42]">Necesitas iniciar sesión para crear una encuesta.</p>}
+                </div>
+
+                <div className="space-y-3">
+                  {pollsLoading ? (
+                    <div className="rounded-2xl border border-[#f3d6bf] bg-white/70 px-6 py-10 text-center text-sm text-[#8a5a42]">Cargando encuestas...</div>
+                  ) : polls.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[#efc7aa] bg-white/50 px-6 py-10 text-center">
+                      <p className="font-display text-base font-semibold text-[#7a2e12]">Todavía no hay encuestas</p>
+                      <p className="mt-1 text-sm text-[#8a5a42]">Crea la primera y empieza la conversación.</p>
+                    </div>
+                  ) : (
+                    polls.map((poll) => {
+                      const totalVotes = poll.options.reduce((a, o) => a + o.votes, 0);
+                      return (
+                        <article key={poll.id} className="rounded-2xl border border-[#f3d6bf] bg-white/85 p-4 shadow-card">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-[#6e2b12]">{poll.question}</p>
+                              <p className="mt-1 text-[11px] text-[#a06a55]">Anónimo · {timeAgo(poll.createdAt)} · {totalVotes} voto{totalVotes === 1 ? "" : "s"}</p>
+                            </div>
+                            {poll.mine && <span className="rounded-full bg-[#fff0e8] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#d45f2f]">tuya</span>}
+                          </div>
+                          <div className="mt-3 space-y-2">
+                            {poll.options.map((opt, idx) => {
+                              const pct = totalVotes > 0 ? Math.round((opt.votes / totalVotes) * 100) : 0;
+                              const voted = poll.userVote !== null && poll.userVote !== undefined;
+                              const mineVote = poll.userVote === idx;
+                              return (
+                                <button
+                                  key={idx}
+                                  onClick={() => votePoll(poll.id, idx)}
+                                  disabled={voted}
+                                  className={`relative w-full overflow-hidden rounded-xl border px-3 py-2.5 text-left text-sm transition ${mineVote ? "border-[#e8a77f] bg-[#fff3ea]" : "border-[#f1dccd] bg-[#fffaf7] hover:border-[#ebb88f]"} ${voted ? "cursor-default" : "cursor-pointer"}`}
+                                >
+                                  <span className="absolute inset-y-0 left-0 bg-[#ffd8c2]" style={{ width: `${pct}%` }} />
+                                  <span className="relative flex items-center justify-between gap-3">
+                                    <span className="text-[#6a3a28]">{opt.label}</span>
+                                    <span className="text-xs tabular-nums text-[#9a5f46]">{voted ? `${pct}%` : "Votar"}</span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </section>
           </div>
 
           <aside className="space-y-5">
@@ -718,4 +970,7 @@ function HeartIcon() {
 function SparkIcon() {
   return (<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/><path d="M18.5 15l.8 2 .2.5 2.5.9-2.5 1-.2.5-.8 2-.9-2-.2-.5-2.4-1 2.4-.9.2-.5.9-2z" fill="currentColor" opacity=".7"/></svg>);
 }
+
+
+
 
