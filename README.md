@@ -15,6 +15,7 @@ Hecho en Guatemala 💙
 - Publicación anónima (no se muestra el usuario)
 - Muro compartido en tiempo real (Supabase)
 - Reacciones: *Apoyo*, *Me pasa*, *Me importa*
+- Encuestas (crear y votar)
 - Filtro por categoría y orden (recientes / más apoyadas)
 - Fallback local si no hay Supabase configurado
 
@@ -27,7 +28,9 @@ Hecho en Guatemala 💙
 ## Configurar Supabase (backend)
 
 1. Crea un proyecto en [Supabase](https://supabase.com).
-2. En el **SQL Editor**, ejecuta el contenido de `supabase/schema.sql`.
+2. En el **SQL Editor**, ejecuta:
+   - `supabase/schema.sql` (opiniones + auth/reacciones)
+   - `supabase/polls.sql` (encuestas)
 3. En **Authentication → Providers → Email**:
    - habilita Email
    - desactiva la confirmación por correo (para que el registro con usuario+clave funcione sin email real)
