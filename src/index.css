@@ -107,3 +107,23 @@ select:focus-visible {
   outline: 2px solid #e85d4a;
   outline-offset: 2px;
 }
+
+/* PWA / mobile safe areas */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+body {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.mobile-shell {
+  padding-top: max(0px, env(safe-area-inset-top, 0px));
+}
+.mobile-bottom-nav {
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 767px) {
+  .mobile-content-pad {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+}

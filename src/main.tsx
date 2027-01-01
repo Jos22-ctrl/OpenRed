@@ -8,3 +8,12 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>
 );
+
+// PWA: registrar service worker (para teléfonos / iOS cuando se instala)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // silencioso: la app sigue funcionando sin SW
+    });
+  });
+}

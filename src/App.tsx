@@ -83,6 +83,7 @@ function displayNameFromUser(user: User | null): string | null {
 type LocalUser = { username: string };
 
 export default function App() {
+  const [mobileTab, setMobileTab] = useState<"home" | "polls" | "profile">("home");
   const [opinions, setOpinions] = useState<Opinion[]>(() => (supabaseConfigured ? [] : loadOpinions()));
   const [text, setText] = useState("");
   const [category, setCategory] = useState<Category>("vida");
@@ -434,15 +435,49 @@ export default function App() {
   }
   const remaining = MAX_CHARS - text.length;
 
+  const mobileTitle = mobileTab === "home" ? "Inicio" : mobileTab === "polls" ? "Encuestas" : "Perfil";
+  const mobileStatus = usingRemote ? "En vivo" : (supabaseConfigured ? "Error de conexión" : "Modo local");
+
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div className="min-h-screen bg-[#fff7f2] text-ink mobile-shell">
       <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#f6ddd6] blur-3xl opacity-70" />
-        <div className="absolute top-1/3 -left-20 h-64 w-64 rounded-full bg-[#e7efe2] blur-3xl opacity-70" />
-        <div className="absolute bottom-0 right-1/4 h-56 w-56 rounded-full bg-[#f3e8d8] blur-3xl opacity-60" />
+        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#ffd8c8] blur-3xl opacity-70" />
+        <div className="absolute top-1/3 -left-20 h-64 w-64 rounded-full bg-[#ffe7d4] blur-3xl opacity-70" />
+        <div className="absolute bottom-0 right-1/4 h-56 w-56 rounded-full bg-[#ffd7bf] blur-3xl opacity-60" />
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-line/70 bg-paper/85 backdrop-blur-md">
+      {/* Mobile top bar (X-like) */}
+      <header className="sticky top-0 z-30 border-b border-[#f0ddd0] bg-[#fff7f2]/90 backdrop-blur-md md:hidden">
+        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => { setMobileTab("profile"); }}
+              className="h-9 w-9 rounded-full bg-[#ffe8da] border border-[#f1d8ca] text-[#c65a2a] flex items-center justify-center font-display font-bold"
+              aria-label="Perfil"
+            >
+              {(currentUsername?.[0] || "O").toUpperCase()}
+            </button>
+            <div>
+              <p className="font-display text-lg font-bold leading-none tracking-tight text-ink">{mobileTitle}</p>
+              <p className="text-[11px] text-[#9a6a58] mt-0.5">{mobileStatus}</p>
+            </div>
+          </div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-coral text-white shadow-soft">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6 7h12v8a2 2 0 0 1-2 2H9l-4 3v-3a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </div>
+        </div>
+        <div className="mx-auto max-w-3xl px-4 pb-2">
+          <div className="grid grid-cols-2 gap-2 rounded-full bg-[#fdeee6] p-1 border border-[#f2ddd0]">
+            <button onClick={() => setMobileTab("home")} className={`rounded-full py-2 text-sm font-semibold transition ${mobileTab === "home" ? "bg-white text-[#7a2e12] shadow-sm" : "text-[#9a5a42]"}`}>Para ti</button>
+            <button onClick={() => setMobileTab("polls")} className={`rounded-full py-2 text-sm font-semibold transition ${mobileTab === "polls" ? "bg-white text-[#7a2e12] shadow-sm" : "text-[#9a5a42]"}`}>Encuestas</button>
+          </div>
+        </div>
+      </header>
+
+      {/* Desktop header */}
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-paper/85 backdrop-blur-md hidden md:block">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-coral text-white shadow-soft">
@@ -497,7 +532,7 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-10">
           <div className="min-w-0">
-            <section className="mb-8 animate-fade-up">
+            <section className={`mb-8 animate-fade-up px-4 pt-4 md:px-0 md:pt-0 ${mobileTab === "home" ? "" : "hidden md:block"}`}>
               <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#eadfd2] bg-white/70 px-3 py-1 text-xs font-medium text-[#7a6a5a]">
                 <span className="text-coral">●</span> Un espacio para decir lo que piensas
               </p>
@@ -524,7 +559,7 @@ export default function App() {
             </section>
 
             {!isLoggedIn && (
-              <div className="mb-6 rounded-2xl border border-[#eadfd5] bg-[#fbf6f1] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className={`mb-4 md:mb-6 mx-4 md:mx-0 rounded-2xl border border-[#f0d8c8] bg-[#fff3ea] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${mobileTab === "home" ? "" : "hidden md:flex"}`}>
                 <div>
                   <p className="font-medium text-ink">Crea tu cuenta para opinar</p>
                   <p className="text-sm text-[#6a625a]">Solo usuario y clave. Sin correo. Tus publicaciones aparecen como anónimas.</p>
@@ -535,7 +570,7 @@ export default function App() {
               </div>
             )}
 
-            <section className="mb-6 lg:hidden">
+            <section className={`mb-2 lg:hidden px-4 ${mobileTab === "home" ? "" : "hidden"}`}>
               {!composerOpen ? (
                 <button
                   onClick={() => { if (!isLoggedIn) { setAuthOpen(true); setAuthMode("signup"); return; } setComposerOpen(true); setTimeout(() => document.getElementById("composer-text")?.focus(), 100); }}
@@ -551,7 +586,7 @@ export default function App() {
               )}
             </section>
 
-            <section className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <section className={`mb-3 md:mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between px-4 md:px-0 ${mobileTab === "home" ? "" : "hidden md:flex"}`}>
               <div>
                 <h2 className="font-display text-xl font-semibold text-ink">El muro</h2>
                 <p className="text-sm text-[#7a746d]">Lee, apoya y conecta con lo que otros sienten.</p>
@@ -565,14 +600,14 @@ export default function App() {
               </div>
             </section>
 
-            <div className="mb-6 flex flex-wrap gap-2">
+            <div className={`mb-4 md:mb-6 flex gap-2 overflow-x-auto px-4 md:px-0 md:flex-wrap no-scrollbar ${mobileTab === "home" ? "" : "hidden md:flex"}`}>
               <FilterPill active={filter === "todas"} onClick={() => setFilter("todas")} label="Todas" />
               {(Object.keys(CATEGORY_META) as Category[]).map((c) => (
                 <FilterPill key={c} active={filter === c} onClick={() => setFilter(c)} label={CATEGORY_META[c].label} dot={CATEGORY_META[c].color} />
               ))}
             </div>
 
-            <div className="space-y-4">
+            <div className={`${mobileTab === "home" ? "block" : "hidden md:block"} md:space-y-4 divide-y divide-[#f1e3d8] md:divide-y-0 border-y border-[#f1e3d8] md:border-0 bg-white/70 md:bg-transparent`}>
               {loading ? (
                 <div className="rounded-2xl border border-line bg-white/70 px-6 py-12 text-center">
                   <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-[#eadfd5] border-t-coral" />
@@ -621,14 +656,13 @@ export default function App() {
                 ))
               )}
             </div>
-
-            <p className="mt-8 text-center text-xs text-[#a39b92]">
+            <p className={`mt-6 md:mt-8 text-center text-xs text-[#a39b92] px-4 ${mobileTab === "home" ? "" : "hidden md:block"}`}>
               Mostrando {filtered.length} {filtered.length === 1 ? "opinión" : "opiniones"}{filter !== "todas" ? ` en ${CATEGORY_META[filter].label.toLowerCase()}` : ""}.
             </p>
 
 
             {/* ENCUESTAS */}
-            <section className="mt-10 rounded-3xl border border-[#f2c9a9] bg-gradient-to-br from-[#fff3e8] via-[#fff8f2] to-[#ffe9d6] p-5 sm:p-6 shadow-soft">
+            <section className={`mt-6 md:mt-10 md:rounded-3xl border-y md:border border-[#f2c9a9] bg-gradient-to-br from-[#fff3e8] via-[#fff8f2] to-[#ffe9d6] p-4 sm:p-6 md:shadow-soft ${mobileTab === "polls" ? "block" : "hidden md:block"}`}>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="inline-flex items-center gap-2 rounded-full bg-white/70 border border-[#f3d6bf] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#c65a2a]">
@@ -756,12 +790,30 @@ export default function App() {
             </section>
           </div>
 
-          <aside className="space-y-5">
+          <aside className={`space-y-5 lg:sticky lg:top-24 lg:self-start px-4 md:px-0 pt-4 md:pt-0 ${mobileTab === "profile" ? "block" : "hidden lg:block"}`}>
             <div className="hidden lg:block">
               {isLoggedIn ? (
                 <ComposerCard text={text} setText={setText} category={category} setCategory={setCategory} mood={mood} setMood={setMood} remaining={remaining} onPublish={publish} onClose={composerOpen ? () => setComposerOpen(false) : undefined} />
               ) : (
                 <AuthCard mode={authMode} setMode={setAuthMode} username={authUsername} setUsername={setAuthUsername} password={authPassword} setPassword={setAuthPassword} onSubmit={handleAuthSubmit} busy={authBusy} error={authError} />
+              )}
+            </div>
+
+            {/* Mobile profile view */}
+            <div className="lg:hidden rounded-2xl border border-[#f2d9c9] bg-white/85 p-5 shadow-card">
+              <div className="flex items-center gap-3">
+                <div className="h-12 w-12 rounded-full bg-[#ffe8da] border border-[#f1d8ca] text-[#c65a2a] flex items-center justify-center font-display font-bold text-lg">
+                  {(currentUsername?.[0] || "O").toUpperCase()}
+                </div>
+                <div>
+                  <p className="font-display text-lg font-semibold text-ink">{isLoggedIn ? `@${currentUsername}` : "Invitado"}</p>
+                  <p className="text-xs text-[#8a6a5a]">{isLoggedIn ? "Tus publicaciones aparecen como anónimas" : "Entra para publicar y crear encuestas"}</p>
+                </div>
+              </div>
+              {isLoggedIn ? (
+                <button onClick={logout} className="mt-4 w-full rounded-xl border border-[#f0d6c6] bg-[#fff8f4] px-4 py-2.5 text-sm font-semibold text-[#a14b2c]">Cerrar sesión</button>
+              ) : (
+                <button onClick={() => { setAuthOpen(true); setAuthMode("signup"); }} className="mt-4 w-full rounded-xl bg-[#e86a3a] px-4 py-2.5 text-sm font-semibold text-white">Crear cuenta / Entrar</button>
               )}
             </div>
 
@@ -816,8 +868,7 @@ export default function App() {
           </aside>
         </div>
       </main>
-
-      <footer className="border-t border-line/70 bg-white/40">
+      <footer className="hidden md:block border-t border-line/70 bg-white/40">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-[#7a746d] sm:flex-row sm:px-6">
           <div className="flex items-center gap-2">
             <span className="font-display font-semibold text-ink">Open<span className="text-coral">Red</span></span>
@@ -827,6 +878,30 @@ export default function App() {
           <p className="text-xs text-[#9a9289]">Hecho con respeto en Guatemala 💙 · {new Date().getFullYear()}</p>
         </div>
       </footer>
+
+      {/* Mobile bottom nav (X-like) */}
+      <nav className="mobile-bottom-nav fixed bottom-0 left-0 right-0 z-40 border-t border-[#efdccc] bg-[#fff7f2]/95 backdrop-blur-md md:hidden">
+        <div className="mx-auto grid max-w-3xl grid-cols-4 items-end px-2 pt-2">
+          <button onClick={() => setMobileTab("home")} className={`flex flex-col items-center gap-1 py-2 text-[11px] ${mobileTab === "home" ? "text-[#d85f2f]" : "text-[#8f7668]"}`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-10.5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/></svg>
+            <span>Inicio</span>
+          </button>
+          <button onClick={() => setMobileTab("polls")} className={`flex flex-col items-center gap-1 py-2 text-[11px] ${mobileTab === "polls" ? "text-[#d85f2f]" : "text-[#8f7668]"}`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 19h16M7 16V9m5 7V5m5 11v-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+            <span>Encuestas</span>
+          </button>
+          <button onClick={() => { if (!isLoggedIn) { setAuthOpen(true); setAuthMode("signup"); setMobileTab("profile"); return; } setComposerOpen(true); setMobileTab("home"); setTimeout(() => document.getElementById("composer-text")?.focus(), 100); }} className="flex flex-col items-center gap-1 py-2 text-[11px] text-[#8f7668]">
+            <span className="-mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-[#e86a3a] text-white shadow-lg border-4 border-[#fff7f2]">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+            </span>
+            <span className="mt-1">Opinar</span>
+          </button>
+          <button onClick={() => setMobileTab("profile")} className={`flex flex-col items-center gap-1 py-2 text-[11px] ${mobileTab === "profile" ? "text-[#d85f2f]" : "text-[#8f7668]"}`}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 21a8 8 0 0 0-16 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.8"/></svg>
+            <span>{isLoggedIn ? "Perfil" : "Entrar"}</span>
+          </button>
+        </div>
+      </nav>
 
       {authOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -970,6 +1045,7 @@ function HeartIcon() {
 function SparkIcon() {
   return (<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/><path d="M18.5 15l.8 2 .2.5 2.5.9-2.5 1-.2.5-.8 2-.9-2-.2-.5-2.4-1 2.4-.9.2-.5.9-2z" fill="currentColor" opacity=".7"/></svg>);
 }
+
 
 
 
