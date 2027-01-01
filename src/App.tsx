@@ -340,7 +340,7 @@ export default function App() {
           <div className="flex items-center gap-2 sm:gap-3">
             <div className={`hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium md:flex ${usingRemote ? "bg-[#eef6f1] text-[#2f7a5e]" : "bg-[#f8f1e8] text-[#8a6a3a]"}`}>
               <span className={`inline-block h-1.5 w-1.5 rounded-full ${usingRemote ? "bg-[#3aa37a]" : "bg-[#d2a15a]"}`} />
-              {usingRemote ? "En vivo" : "Modo local"}
+              {usingRemote ? "En vivo" : (supabaseConfigured ? "Error de conexión" : "Modo local (sin claves)")}
             </div>
             {isLoggedIn ? (
               <div className="hidden sm:flex items-center gap-2">
@@ -554,8 +554,12 @@ export default function App() {
             </div>
 
             <div className={`rounded-2xl border p-4 text-xs leading-relaxed ${usingRemote ? "border-[#d7e8dd] bg-[#f3f9f6] text-[#4f6a5d]" : "border-[#ecdcc8] bg-[#fbf7f1] text-[#7a6a58]"}`}>
-              <p className="font-medium mb-1">{usingRemote ? "Conectado a Supabase" : "Modo local"}</p>
-              <p>{usingRemote ? "Las opiniones y cuentas se guardan en Supabase (compartido)." : "Sin Supabase configurado: cuentas y opiniones se guardan solo en este navegador."}</p>
+              <p className="font-medium mb-1">{usingRemote ? "Conectado a Supabase" : (supabaseConfigured ? "Supabase configurado, pero sin conexión" : "Modo local (sin claves)")}</p>
+              <p>{usingRemote
+                ? "Las opiniones y cuentas se guardan en Supabase (compartido)."
+                : (supabaseConfigured
+                  ? "Las claves sí están en la app, pero falló la conexión/consulta. Revisa que ejecutaste supabase/schema.sql y que en Auth > Email esté desactivado 'Confirm email'."
+                  : "Sin Supabase configurado: cuentas y opiniones se guardan solo en este navegador. En Vercel agrega VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY y redeploya.")}</p>
             </div>
           </aside>
         </div>
