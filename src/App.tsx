@@ -3,7 +3,9 @@ import { supabase, supabaseConfigured } from "./lib/supabase";
 import type { Category, Mood, Opinion, OpinionRow, Reaction } from "./lib/types";
 import type { User } from "@supabase/supabase-js";
 
-const STORAGE_KEY = "openred_opinions_v1";
+const STORAGE_KEY = "openred_opinions_v2";
+// Limpia datos locales viejos (versiones anteriores con posts de ejemplo)
+try { localStorage.removeItem("openred_opinions_v1"); } catch {}
 const REACTIONS_KEY = "openred_reactions_v1";
 const MINE_KEY = "openred_mine_v1";
 const LOCAL_USER_KEY = "openred_local_user_v1";
@@ -71,7 +73,7 @@ function displayNameFromUser(user: User | null): string | null {
 type LocalUser = { username: string };
 
 export default function App() {
-  const [opinions, setOpinions] = useState<Opinion[]>(() => loadOpinions());
+  const [opinions, setOpinions] = useState<Opinion[]>(() => (supabaseConfigured ? [] : loadOpinions()));
   const [text, setText] = useState("");
   const [category, setCategory] = useState<Category>("vida");
   const [mood, setMood] = useState<Mood>("honesta");
@@ -712,3 +714,4 @@ function HeartIcon() {
 function SparkIcon() {
   return (<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/><path d="M18.5 15l.8 2 .2.5 2.5.9-2.5 1-.2.5-.8 2-.9-2-.2-.5-2.4-1 2.4-.9.2-.5.9-2z" fill="currentColor" opacity=".7"/></svg>);
 }
+
