@@ -1,6 +1,6 @@
 # OpenRed
 
-**OpenRed** es una página web para compartir opiniones de forma **anónima**.  
+**OpenRed** es una web para compartir opiniones de forma **anónima**.  
 Sin cuentas, sin perfiles públicos, sin juicios: solo voces honestas.
 
 Hecho en Guatemala 💙
@@ -8,31 +8,50 @@ Hecho en Guatemala 💙
 ## Características
 
 - Publicar opiniones de forma anónima (sin registro)
-- Categorías y tono para cada opinión
+- Muro compartido en tiempo real (Supabase)
 - Reacciones: *Apoyo*, *Me pasa*, *Me importa*
 - Filtro por categoría y orden (recientes / más apoyadas)
-- Persistencia local en el navegador (localStorage)
+- Fallback local si no hay Supabase configurado
 - Diseño responsive
 
 ## Stack
 
 - React + TypeScript + Vite
 - Tailwind CSS
+- Supabase (Postgres + Realtime + RPC)
 
-## Desarrollo
+## Configurar Supabase (backend)
+
+1. Crea un proyecto en [Supabase](https://supabase.com).
+2. En el **SQL Editor**, ejecuta el contenido de `supabase/schema.sql`.
+3. Crea un archivo `.env` (o configura variables en Vercel) con:
+
+```env
+VITE_SUPABASE_URL=https://TU_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=TU_ANON_KEY
+```
+
+> Usa la **anon/publishable key** (pública). No uses la `service_role`.
+
+4. Instala y corre:
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Build
+## Deploy en Vercel
 
-```bash
-npm run build
-npm run preview
-```
+- Framework: Vite
+- Build command: `npm run build`
+- Output: `dist`
+- Variables de entorno:
+  - `VITE_SUPABASE_URL`
+  - `VITE_SUPABASE_ANON_KEY`
 
-## Nota
+## Notas de seguridad / anonimato
 
-Esta versión guarda las opiniones en el navegador de cada persona (local). Para un muro compartido entre todos, se puede conectar a un backend (por ejemplo Supabase/Firebase).
+- No se pide nombre, correo ni login.
+- La tabla `opinions` permite `select` e `insert` públicos (anon) mediante RLS.
+- Las reacciones se actualizan por una función RPC (`react_to_opinion`) para no abrir `update` directo a la tabla.
+- El "anonimato" es a nivel de producto (sin identidad). Como cualquier app web, el hosting/proveedor puede ver metadatos técnicos (ej. IP) en logs.
