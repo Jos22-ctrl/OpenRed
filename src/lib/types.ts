@@ -13,10 +13,12 @@ export type Opinion = {
   care: number;
   mine: boolean;
   userReaction: Reaction | null;
+  userId?: string | null;
 };
 
 export type OpinionRow = {
   id: string;
+  user_id?: string | null;
   text: string;
   category: Category;
   mood: Mood;
@@ -24,4 +26,9 @@ export type OpinionRow = {
   relate_count: number;
   care_count: number;
   created_at: string;
+};
+
+export type AuthUser = {
+  id: string;
+  username: string;
 };

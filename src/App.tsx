@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import type { Category, Mood, Opinion, OpinionRow, Reaction } from "./lib/types";
+import type { User } from "@supabase/supabase-js";
 
 const STORAGE_KEY = "openred_opinions_v1";
 const REACTIONS_KEY = "openred_reactions_v1";
 const MINE_KEY = "openred_mine_v1";
+const LOCAL_USER_KEY = "openred_local_user_v1";
+const LOCAL_USERS_KEY = "openred_local_users_v1";
 
 const CATEGORY_META: Record<Category, { label: string; color: string; bg: string }> = {
   vida: { label: "Vida", color: "#b85c3c", bg: "#fdeee8" },
@@ -23,46 +26,18 @@ const MOOD_META: Record<Mood, { label: string; emoji: string }> = {
   gratitud: { label: "Gratitud", emoji: "❋" },
 };
 
-const SEED: Opinion[] = [
-  { id: "s1", text: "A veces siento que todos fingen tener la vida resuelta en redes sociales, y eso nos hace sentir atrás cuando en realidad nadie sabe bien qué está haciendo.", category: "sociedad", mood: "honesta", createdAt: Date.now() - 1000 * 60 * 25, support: 24, relate: 41, care: 9, mine: false, userReaction: null },
-  { id: "s2", text: "Trabajar duro no siempre te acerca a donde quieres. A veces también hay que aprender a descansar sin sentir culpa.", category: "trabajo", mood: "idea", createdAt: Date.now() - 1000 * 60 * 60 * 3, support: 38, relate: 19, care: 12, mine: false, userReaction: null },
-  { id: "s3", text: "Me cuesta pedir ayuda porque no quiero molestar a nadie, pero sé que cargar todo solo me está pasando factura.", category: "vida", mood: "desahogo", createdAt: Date.now() - 1000 * 60 * 60 * 8, support: 17, relate: 56, care: 28, mine: false, userReaction: null },
-  { id: "s4", text: "La tecnología nos conecta con gente lejana pero a veces nos desconecta de quien tenemos enfrente. Quisiera aprender a usarla sin que me use a mí.", category: "tecnologia", mood: "duda", createdAt: Date.now() - 1000 * 60 * 60 * 26, support: 31, relate: 22, care: 7, mine: false, userReaction: null },
-  { id: "s5", text: "Hoy un extraño me sonrió en la calle y me cambió el día. Las cosas pequeñas sí importan.", category: "vida", mood: "gratitud", createdAt: Date.now() - 1000 * 60 * 60 * 48, support: 44, relate: 15, care: 33, mine: false, userReaction: null },
-  { id: "s6", text: "Decir 'no' también es una forma de quererse. No tienes que estar disponible para todos todo el tiempo.", category: "relaciones", mood: "honesta", createdAt: Date.now() - 1000 * 60 * 60 * 72, support: 52, relate: 34, care: 11, mine: false, userReaction: null },
-];
-
 function uid() { return "o_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
-
-function loadLocal<T>(key: string, fallback: T): T {
-  try { const raw = localStorage.getItem(key); if (!raw) return fallback; return JSON.parse(raw) as T; } catch { return fallback; }
-}
+function loadLocal<T>(key: string, fallback: T): T { try { const raw = localStorage.getItem(key); if (!raw) return fallback; return JSON.parse(raw) as T; } catch { return fallback; } }
 function saveLocal(key: string, value: unknown) { localStorage.setItem(key, JSON.stringify(value)); }
-
 function loadMineIds(): string[] { return loadLocal<string[]>(MINE_KEY, []); }
 function saveMineIds(ids: string[]) { saveLocal(MINE_KEY, ids); }
 function loadReactions(): Record<string, Reaction> { return loadLocal<Record<string, Reaction>>(REACTIONS_KEY, {}); }
 function saveReactions(map: Record<string, Reaction>) { saveLocal(REACTIONS_KEY, map); }
+function loadOpinions(): Opinion[] { const list = loadLocal<Opinion[]>(STORAGE_KEY, []); return Array.isArray(list) ? list : []; }
 
-function loadOpinions(): Opinion[] {
-  const list = loadLocal<Opinion[]>(STORAGE_KEY, SEED);
-  if (!Array.isArray(list) || list.length === 0) return SEED;
-  return list;
-}
-
-function rowToOpinion(row: OpinionRow, mineIds: string[], reactions: Record<string, Reaction>): Opinion {
-  return {
-    id: row.id,
-    text: row.text,
-    category: row.category,
-    mood: row.mood,
-    createdAt: new Date(row.created_at).getTime(),
-    support: row.support_count ?? 0,
-    relate: row.relate_count ?? 0,
-    care: row.care_count ?? 0,
-    mine: mineIds.includes(row.id),
-    userReaction: reactions[row.id] ?? null,
-  };
+function rowToOpinion(row: OpinionRow, mineIds: string[], reactions: Record<string, Reaction>, currentUserId?: string | null): Opinion {
+  const mine = currentUserId ? row.user_id === currentUserId : mineIds.includes(row.id);
+  return { id: row.id, text: row.text, category: row.category, mood: row.mood, createdAt: new Date(row.created_at).getTime(), support: row.support_count ?? 0, relate: row.relate_count ?? 0, care: row.care_count ?? 0, mine, userReaction: reactions[row.id] ?? null, userId: row.user_id ?? null };
 }
 
 function timeAgo(ts: number): string {
@@ -80,6 +55,20 @@ function timeAgo(ts: number): string {
 }
 
 const MAX_CHARS = 280;
+function normalizeUsername(raw: string) { return raw.trim().toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, ""); }
+function isValidUsername(u: string) { return /^[a-z0-9_]{3,20}$/.test(u); }
+function usernameToEmail(u: string) { return `${u}@openred.local`; }
+function displayNameFromUser(user: User | null): string | null {
+  if (!user) return null;
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const name = meta.username;
+  if (typeof name === "string" && name) return name;
+  const email = user.email || "";
+  if (email.endsWith("@openred.local")) return email.replace("@openred.local", "");
+  return null;
+}
+
+type LocalUser = { username: string };
 
 export default function App() {
   const [opinions, setOpinions] = useState<Opinion[]>(() => loadOpinions());
@@ -93,12 +82,31 @@ export default function App() {
   const [loading, setLoading] = useState(supabaseConfigured);
   const [usingRemote, setUsingRemote] = useState(supabaseConfigured);
 
-  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 2800); return () => clearTimeout(t); }, [notice]);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [localUser, setLocalUser] = useState<LocalUser | null>(() => loadLocal<LocalUser | null>(LOCAL_USER_KEY, null));
+  const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
+  const [authUsername, setAuthUsername] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
 
-  // Persist local mode
+  const remoteUsername = displayNameFromUser(authUser);
+  const currentUsername = usingRemote ? remoteUsername : (localUser?.username ?? null);
+  const isLoggedIn = usingRemote ? Boolean(authUser) : Boolean(localUser);
+  const currentUserId = authUser?.id ?? null;
+
+  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 3000); return () => clearTimeout(t); }, [notice]);
   useEffect(() => { if (!usingRemote) saveLocal(STORAGE_KEY, opinions); }, [opinions, usingRemote]);
 
-  // Load from Supabase
+  useEffect(() => {
+    if (!supabaseConfigured || !supabase) return;
+    const sb = supabase;
+    sb.auth.getSession().then(({ data }) => { setAuthUser(data.session?.user ?? null); });
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => { setAuthUser(session?.user ?? null); });
+    return () => { sub.subscription.unsubscribe(); };
+  }, []);
+
   useEffect(() => {
     if (!supabaseConfigured || !supabase) { setLoading(false); return; }
     let cancelled = false;
@@ -106,7 +114,7 @@ export default function App() {
       setLoading(true);
       const { data, error } = await supabase
         .from("opinions")
-        .select("id,text,category,mood,support_count,relate_count,care_count,created_at")
+        .select("id,user_id,text,category,mood,support_count,relate_count,care_count,created_at")
         .order("created_at", { ascending: false })
         .limit(200);
       if (cancelled) return;
@@ -118,16 +126,15 @@ export default function App() {
       } else {
         const mineIds = loadMineIds();
         const reactions = loadReactions();
-        const mapped = (data as OpinionRow[]).map((r) => rowToOpinion(r, mineIds, reactions));
+        const mapped = (data as OpinionRow[]).map((r) => rowToOpinion(r, mineIds, reactions, currentUserId));
         setOpinions(mapped);
         setUsingRemote(true);
       }
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [currentUserId]);
 
-  // Realtime subscription
   useEffect(() => {
     if (!usingRemote || !supabase) return;
     const sb = supabase;
@@ -137,10 +144,7 @@ export default function App() {
         const row = payload.new as OpinionRow;
         const mineIds = loadMineIds();
         const reactions = loadReactions();
-        setOpinions((prev) => {
-          if (prev.some((o) => o.id === row.id)) return prev;
-          return [rowToOpinion(row, mineIds, reactions), ...prev];
-        });
+        setOpinions((prev) => { if (prev.some((o) => o.id === row.id)) return prev; return [rowToOpinion(row, mineIds, reactions, currentUserId), ...prev]; });
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "opinions" }, (payload) => {
         const row = payload.new as OpinionRow;
@@ -152,7 +156,7 @@ export default function App() {
       })
       .subscribe();
     return () => { sb.removeChannel(channel); };
-  }, [usingRemote]);
+  }, [usingRemote, currentUserId]);
 
   const filtered = useMemo(() => {
     let list = filter === "todas" ? [...opinions] : opinions.filter((o) => o.category === filter);
@@ -167,31 +171,83 @@ export default function App() {
     return { total, totalReactions };
   }, [opinions]);
 
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError(null);
+    const username = normalizeUsername(authUsername);
+    const password = authPassword;
+    if (!isValidUsername(username)) { setAuthError("El usuario debe tener 3-20 caracteres (letras, números o _)."); return; }
+    if (password.length < 4) { setAuthError("La clave debe tener al menos 4 caracteres."); return; }
+    setAuthBusy(true);
+    try {
+      if (usingRemote && supabase) {
+        const email = usernameToEmail(username);
+        if (authMode === "signup") {
+          const { error } = await supabase.auth.signUp({ email, password, options: { data: { username } } });
+          if (error) {
+            const msg = error.message.toLowerCase();
+            if (msg.includes("already") || msg.includes("registered")) setAuthError("Ese usuario ya existe. Intenta iniciar sesión.");
+            else setAuthError("No se pudo crear la cuenta. " + error.message);
+            return;
+          }
+          setNotice("Cuenta creada. Ya entraste.");
+          setAuthOpen(false);
+          setAuthPassword("");
+        } else {
+          const { error } = await supabase.auth.signInWithPassword({ email, password });
+          if (error) { setAuthError("Usuario o clave incorrectos."); return; }
+          setNotice(`Bienvenido, @${username}.`);
+          setAuthOpen(false);
+          setAuthPassword("");
+        }
+      } else {
+        const users = loadLocal<Record<string, string>>(LOCAL_USERS_KEY, {});
+        if (authMode === "signup") {
+          if (users[username]) { setAuthError("Ese usuario ya existe. Intenta iniciar sesión."); return; }
+          users[username] = password;
+          saveLocal(LOCAL_USERS_KEY, users);
+          const lu = { username };
+          setLocalUser(lu); saveLocal(LOCAL_USER_KEY, lu);
+          setNotice("Cuenta creada (modo local).");
+          setAuthOpen(false); setAuthPassword("");
+        } else {
+          if (!users[username] || users[username] !== password) { setAuthError("Usuario o clave incorrectos."); return; }
+          const lu = { username };
+          setLocalUser(lu); saveLocal(LOCAL_USER_KEY, lu);
+          setNotice(`Bienvenido, @${username}.`);
+          setAuthOpen(false); setAuthPassword("");
+        }
+      }
+    } finally { setAuthBusy(false); }
+  }
+
+  async function logout() {
+    if (usingRemote && supabase) { await supabase.auth.signOut(); }
+    else { setLocalUser(null); localStorage.removeItem(LOCAL_USER_KEY); }
+    setNotice("Sesión cerrada.");
+  }
+
   async function publish() {
+    if (!isLoggedIn) { setAuthOpen(true); setNotice("Crea una cuenta o inicia sesión para publicar."); return; }
     const trimmed = text.trim();
     if (trimmed.length < 10) { setNotice("Escribe un poco más (mínimo 10 caracteres)."); return; }
     if (trimmed.length > MAX_CHARS) { setNotice("Tu opinión es muy larga. Máximo 280 caracteres."); return; }
 
     if (usingRemote && supabase) {
+      if (!authUser) { setAuthOpen(true); setNotice("Inicia sesión para publicar."); return; }
       const { data, error } = await supabase
         .from("opinions")
-        .insert({ text: trimmed, category, mood })
-        .select("id,text,category,mood,support_count,relate_count,care_count,created_at")
+        .insert({ text: trimmed, category, mood, user_id: authUser.id })
+        .select("id,user_id,text,category,mood,support_count,relate_count,care_count,created_at")
         .single();
-      if (error) {
-        setNotice("No se pudo publicar. Intenta de nuevo.");
-        console.warn(error.message);
-        return;
-      }
+      if (error) { console.warn(error.message); setNotice("No se pudo publicar. Revisa que ejecutaste el SQL en Supabase."); return; }
       const row = data as OpinionRow;
-      const mineIds = loadMineIds();
-      mineIds.push(row.id);
-      saveMineIds(mineIds);
-      const op = rowToOpinion(row, mineIds, loadReactions());
-      // add optimistically (realtime may also add; dedupe)
+      const mineIds = loadMineIds(); mineIds.push(row.id); saveMineIds(mineIds);
+      const op = rowToOpinion(row, mineIds, loadReactions(), authUser.id);
       setOpinions((prev) => prev.some((o) => o.id === op.id) ? prev : [op, ...prev]);
     } else {
-      const op: Opinion = { id: uid(), text: trimmed, category, mood, createdAt: Date.now(), support: 0, relate: 0, care: 0, mine: true, userReaction: null };
+      const op: Opinion = { id: uid(), text: trimmed, category, mood, createdAt: Date.now(), support: 0, relate: 0, care: 0, mine: true, userReaction: null, userId: localUser?.username ?? null };
+      const mineIds = loadMineIds(); mineIds.push(op.id); saveMineIds(mineIds);
       setOpinions((prev) => [op, ...prev]);
     }
 
@@ -205,8 +261,6 @@ export default function App() {
     if (!current) return;
     const prevReaction = current.userReaction;
     const nextReaction: Reaction | null = prevReaction === kind ? null : kind;
-
-    // optimistic
     setOpinions((prev) => prev.map((o) => {
       if (o.id !== id) return o;
       const next = { ...o };
@@ -215,21 +269,14 @@ export default function App() {
       next.userReaction = nextReaction;
       return next;
     }));
-
     const reactions = loadReactions();
     if (nextReaction) reactions[id] = nextReaction; else delete reactions[id];
     saveReactions(reactions);
 
-    const sb = supabase;
-    if (usingRemote && sb) {
-      const { data, error } = await sb.rpc("react_to_opinion", {
-        opinion_id: id,
-        new_reaction: nextReaction,
-        old_reaction: prevReaction,
-      });
+    if (usingRemote && supabase) {
+      const { data, error } = await supabase.rpc("react_to_opinion", { opinion_id: id, new_reaction: nextReaction, old_reaction: prevReaction });
       if (error) {
         console.warn("reaction error", error.message);
-        // revert
         setOpinions((prev) => prev.map((o) => {
           if (o.id !== id) return o;
           const next = { ...o };
@@ -244,20 +291,16 @@ export default function App() {
         setNotice("No se pudo registrar la reacción.");
         return;
       }
-      if (data) {
-        const row = data as OpinionRow;
-        setOpinions((prev) => prev.map((o) => o.id === id ? { ...o, support: row.support_count, relate: row.relate_count, care: row.care_count } : o));
-      }
+      if (data) { const row = data as OpinionRow; setOpinions((prev) => prev.map((o) => o.id === id ? { ...o, support: row.support_count, relate: row.relate_count, care: row.care_count } : o)); }
     }
   }
 
   async function removeMine(id: string) {
     if (usingRemote && supabase) {
-      // No delete policy for anon by design; just hide locally for this user.
-      const mineIds = loadMineIds().filter((x) => x !== id);
-      saveMineIds(mineIds);
+      const { error } = await supabase.from("opinions").delete().eq("id", id);
+      if (error) { const mineIds = loadMineIds().filter((x) => x !== id); saveMineIds(mineIds); setOpinions((prev) => prev.filter((o) => o.id !== id)); setNotice("Se ocultó de tu vista."); return; }
       setOpinions((prev) => prev.filter((o) => o.id !== id));
-      setNotice("Se ocultó de tu vista. (Las publicaciones anónimas no se borran del muro público).");
+      setNotice("Tu opinión fue eliminada.");
       return;
     }
     setOpinions((prev) => prev.filter((o) => o.id !== id));
@@ -295,10 +338,22 @@ export default function App() {
           <div className="flex items-center gap-2 sm:gap-3">
             <div className={`hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium md:flex ${usingRemote ? "bg-[#eef6f1] text-[#2f7a5e]" : "bg-[#f8f1e8] text-[#8a6a3a]"}`}>
               <span className={`inline-block h-1.5 w-1.5 rounded-full ${usingRemote ? "bg-[#3aa37a]" : "bg-[#d2a15a]"}`} />
-              {usingRemote ? "Anónimo · en vivo" : "Anónimo · modo local"}
+              {usingRemote ? "En vivo" : "Modo local"}
             </div>
+            {isLoggedIn ? (
+              <div className="hidden sm:flex items-center gap-2">
+                <span className="text-xs text-[#6f6963]">@{currentUsername}</span>
+                <button onClick={logout} className="rounded-full border border-line bg-white px-3 py-2 text-xs font-medium text-[#5f5a54] hover:bg-sand">Salir</button>
+              </div>
+            ) : (
+              <button onClick={() => { setAuthOpen(true); setAuthError(null); }} className="hidden sm:inline-flex rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-[#5f5a54] hover:bg-sand">Entrar</button>
+            )}
             <button
-              onClick={() => { setComposerOpen(true); setTimeout(() => document.getElementById("composer-text")?.focus(), 100); }}
+              onClick={() => {
+                if (!isLoggedIn) { setAuthOpen(true); setAuthMode("signup"); setNotice("Crea una cuenta o inicia sesión para publicar."); return; }
+                setComposerOpen(true);
+                setTimeout(() => document.getElementById("composer-text")?.focus(), 100);
+              }}
               className="inline-flex items-center gap-2 rounded-full bg-coral px-4 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-coralDark active:scale-[0.98]"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
@@ -319,19 +374,19 @@ export default function App() {
           <div className="min-w-0">
             <section className="mb-8 animate-fade-up">
               <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#eadfd2] bg-white/70 px-3 py-1 text-xs font-medium text-[#7a6a5a]">
-                <span className="text-coral">●</span> Un espacio seguro para decir lo que piensas
+                <span className="text-coral">●</span> Un espacio para decir lo que piensas
               </p>
               <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-tight text-ink sm:text-5xl">
                 Di lo que piensas.
-                <span className="block text-coral">Sin filtros. Sin nombre.</span>
+                <span className="block text-coral">Sin filtros. Sin miedo.</span>
               </h1>
               <p className="mt-4 max-w-xl text-base leading-relaxed text-[#5f5a54] sm:text-lg">
-                OpenRed es un lugar para compartir opiniones de forma anónima. Sin perfiles, sin juicios, solo voces honestas.
+                OpenRed es un muro de opiniones anónimas. Crea una cuenta simple (solo usuario y clave) para publicar. Tu nombre no se muestra en los posts.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-4 text-sm text-[#6a655f]">
                 <div className="flex items-center gap-2">
                   <span className="font-display text-2xl font-bold text-ink">{stats.total}</span>
-                  <span className="leading-tight">opiniones<br/>compartidas</span>
+                  <span className="leading-tight">opiniones<br/>publicadas</span>
                 </div>
                 <div className="h-8 w-px bg-line" />
                 <div className="flex items-center gap-2">
@@ -343,16 +398,28 @@ export default function App() {
               </div>
             </section>
 
+            {!isLoggedIn && (
+              <div className="mb-6 rounded-2xl border border-[#eadfd5] bg-[#fbf6f1] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <p className="font-medium text-ink">Crea tu cuenta para opinar</p>
+                  <p className="text-sm text-[#6a625a]">Solo usuario y clave. Sin correo. Tus publicaciones aparecen como anónimas.</p>
+                </div>
+                <button onClick={() => { setAuthOpen(true); setAuthMode("signup"); setAuthError(null); }} className="inline-flex items-center justify-center rounded-full bg-ink px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2d33]">
+                  Crear cuenta
+                </button>
+              </div>
+            )}
+
             <section className="mb-6 lg:hidden">
               {!composerOpen ? (
                 <button
-                  onClick={() => { setComposerOpen(true); setTimeout(() => document.getElementById("composer-text")?.focus(), 100); }}
+                  onClick={() => { if (!isLoggedIn) { setAuthOpen(true); setAuthMode("signup"); return; } setComposerOpen(true); setTimeout(() => document.getElementById("composer-text")?.focus(), 100); }}
                   className="flex w-full items-center gap-3 rounded-2xl border border-line bg-white/80 p-4 text-left text-[#8a827a] shadow-card transition hover:border-[#d8cdc0]"
                 >
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-sand text-[#9a8f84]">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 20h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
                   </span>
-                  <span>¿Qué tienes en mente? Escríbelo de forma anónima...</span>
+                  <span>{isLoggedIn ? "¿Qué tienes en mente? Escríbelo de forma anónima..." : "Inicia sesión para compartir una opinión..."}</span>
                 </button>
               ) : (
                 <ComposerCard text={text} setText={setText} category={category} setCategory={setCategory} mood={mood} setMood={setMood} remaining={remaining} onPublish={publish} onClose={() => setComposerOpen(false)} />
@@ -388,8 +455,8 @@ export default function App() {
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-line bg-white/60 px-6 py-12 text-center">
-                  <p className="font-display text-lg font-semibold text-ink">No hay opiniones aquí todavía</p>
-                  <p className="mt-1 text-sm text-[#7a746d]">Sé la primera persona en compartir algo en esta categoría.</p>
+                  <p className="font-display text-lg font-semibold text-ink">Aún no hay opiniones</p>
+                  <p className="mt-1 text-sm text-[#7a746d]">Sé la primera persona en compartir algo.</p>
                 </div>
               ) : (
                 filtered.map((op, i) => (
@@ -422,7 +489,7 @@ export default function App() {
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="text-[11px] text-[#9a9289]" title="Tono"><span className="mr-1 text-[#b8aea3]">{MOOD_META[op.mood].emoji}</span>{MOOD_META[op.mood].label}</span>
-                        {op.mine && <button onClick={() => removeMine(op.id)} className="text-[11px] text-[#a8a19a] underline decoration-transparent transition hover:text-coral hover:decoration-coral/40">{usingRemote ? "Ocultar" : "Eliminar"}</button>}
+                        {op.mine && <button onClick={() => removeMine(op.id)} className="text-[11px] text-[#a8a19a] underline decoration-transparent transition hover:text-coral hover:decoration-coral/40">Eliminar</button>}
                       </div>
                     </div>
                   </article>
@@ -437,15 +504,38 @@ export default function App() {
 
           <aside className="space-y-5">
             <div className="hidden lg:block">
-              <ComposerCard text={text} setText={setText} category={category} setCategory={setCategory} mood={mood} setMood={setMood} remaining={remaining} onPublish={publish} onClose={composerOpen ? () => setComposerOpen(false) : undefined} />
+              {isLoggedIn ? (
+                <ComposerCard text={text} setText={setText} category={category} setCategory={setCategory} mood={mood} setMood={setMood} remaining={remaining} onPublish={publish} onClose={composerOpen ? () => setComposerOpen(false) : undefined} />
+              ) : (
+                <AuthCard mode={authMode} setMode={setAuthMode} username={authUsername} setUsername={setAuthUsername} password={authPassword} setPassword={setAuthPassword} onSubmit={handleAuthSubmit} busy={authBusy} error={authError} />
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-line bg-white/80 p-5 shadow-card">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-display text-base font-semibold text-ink">Tu cuenta</h3>
+                {isLoggedIn ? <span className="rounded-full bg-[#eef6f1] px-2.5 py-1 text-[11px] font-medium text-[#2f7a5e]">activa</span> : <span className="rounded-full bg-sand px-2.5 py-1 text-[11px] font-medium text-[#7a6a5a]">sin sesión</span>}
+              </div>
+              {isLoggedIn ? (
+                <div className="mt-3">
+                  <p className="text-sm text-[#5f5a54]">Sesión iniciada como <span className="font-semibold text-ink">@{currentUsername}</span></p>
+                  <p className="mt-1 text-xs text-[#8a827a]">Tus opiniones se publican como “Anónimo”.</p>
+                  <button onClick={logout} className="mt-4 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium text-[#5f5a54] hover:bg-sand">Cerrar sesión</button>
+                </div>
+              ) : (
+                <div className="mt-3">
+                  <p className="text-sm text-[#5f5a54]">Entra para publicar. Solo necesitas un usuario y una clave (sin correo).</p>
+                  <button onClick={() => { setAuthOpen(true); setAuthMode("signup"); }} className="mt-4 w-full rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2a2d33]">Crear cuenta / Entrar</button>
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-line bg-white/80 p-5 shadow-card">
               <h3 className="font-display text-base font-semibold text-ink">Cómo funciona</h3>
               <ul className="mt-4 space-y-3 text-sm text-[#5f5a54]">
-                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">1</span><span><span className="font-medium text-ink">Escribe</span> lo que piensas. No pedimos nombre, correo ni cuenta.</span></li>
-                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">2</span><span><span className="font-medium text-ink">Comparte</span> de forma anónima. Tu opinión se publica en el muro.</span></li>
-                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">3</span><span><span className="font-medium text-ink">Conecta</span> con otros a través de reacciones, sin discusiones tóxicas.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">1</span><span><span className="font-medium text-ink">Crea tu cuenta</span> con usuario y clave. Sin correo.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">2</span><span><span className="font-medium text-ink">Publica</span> tu opinión. Se mostrará como anónima.</span></li>
+                <li className="flex gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-[#fdeee8] font-display text-xs font-bold text-coral">3</span><span><span className="font-medium text-ink">Reacciona</span> con respeto y conecta con otras voces.</span></li>
               </ul>
             </div>
 
@@ -455,26 +545,15 @@ export default function App() {
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 7.5-7 9-4-1.5-7-4-7-9V6l7-3z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/><path d="m9 12 2 2 4-5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-semibold text-ink">Espacio seguro</h3>
-                  <p className="mt-1 text-sm leading-relaxed text-[#6a625a]">Aquí no hay perfiles públicos ni seguidores. Comparte con respeto. Las opiniones son personales y anónimas.</p>
+                  <h3 className="font-display text-base font-semibold text-ink">Anónimo en el muro</h3>
+                  <p className="mt-1 text-sm leading-relaxed text-[#6a625a]">Tu usuario sirve para entrar y publicar, pero tu nombre no aparece en las opiniones.</p>
                 </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-line bg-white/80 p-5 shadow-card">
-              <h3 className="font-display text-base font-semibold text-ink">Sobre OpenRed</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#6a625a]">Un proyecto pequeño hecho con cariño para dar voz a lo que muchas veces nos guardamos.</p>
-              <div className="mt-4 flex items-center gap-2 text-xs text-[#7a746d]">
-                <span className="inline-block h-2 w-2 rounded-full bg-[#4aa3df]" />
-                Hecho en Guatemala
-                <span className="text-[#cfc6bb]">•</span>
-                <span>OpenRed</span>
               </div>
             </div>
 
             <div className={`rounded-2xl border p-4 text-xs leading-relaxed ${usingRemote ? "border-[#d7e8dd] bg-[#f3f9f6] text-[#4f6a5d]" : "border-[#ecdcc8] bg-[#fbf7f1] text-[#7a6a58]"}`}>
               <p className="font-medium mb-1">{usingRemote ? "Conectado a Supabase" : "Modo local"}</p>
-              <p>{usingRemote ? "Las opiniones se comparten en tiempo real entre todas las personas." : "Las opiniones se guardan solo en este navegador. Configura Supabase para hacer el muro público."}</p>
+              <p>{usingRemote ? "Las opiniones y cuentas se guardan en Supabase (compartido)." : "Sin Supabase configurado: cuentas y opiniones se guardan solo en este navegador."}</p>
             </div>
           </aside>
         </div>
@@ -490,6 +569,67 @@ export default function App() {
           <p className="text-xs text-[#9a9289]">Hecho con respeto en Guatemala 💙 · {new Date().getFullYear()}</p>
         </div>
       </footer>
+
+      {authOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-[#1b1b1b]/30 backdrop-blur-[2px]" onClick={() => setAuthOpen(false)} />
+          <div className="relative w-full max-w-md animate-pop">
+            <div className="absolute -top-3 -right-3">
+              <button onClick={() => setAuthOpen(false)} className="rounded-full bg-white border border-line p-2 text-[#6f6963] shadow hover:bg-sand" aria-label="Cerrar">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
+              </button>
+            </div>
+            <AuthCard mode={authMode} setMode={setAuthMode} username={authUsername} setUsername={setAuthUsername} password={authPassword} setPassword={setAuthPassword} onSubmit={handleAuthSubmit} busy={authBusy} error={authError} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+function AuthCard(props: {
+  mode: "login" | "signup";
+  setMode: (v: "login" | "signup") => void;
+  username: string;
+  setUsername: (v: string) => void;
+  password: string;
+  setPassword: (v: string) => void;
+  onSubmit: (e: React.FormEvent) => void;
+  busy: boolean;
+  error: string | null;
+}) {
+  const { mode, setMode, username, setUsername, password, setPassword, onSubmit, busy, error } = props;
+  return (
+    <div className="rounded-2xl border border-line bg-white p-5 shadow-soft animate-fade-up">
+      <div className="mb-4">
+        <p className="inline-flex items-center gap-2 rounded-full bg-[#f6eee8] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-coral">Acceso</p>
+        <h2 className="mt-3 font-display text-xl font-semibold text-ink">{mode === "signup" ? "Crea tu cuenta" : "Inicia sesión"}</h2>
+        <p className="mt-1 text-sm text-[#6a625a]">Solo usuario y clave. Sin correo. Tu nombre no se mostrará en los posts.</p>
+      </div>
+
+      <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-sand/70 p-1">
+        <button type="button" onClick={() => setMode("signup")} className={`rounded-lg px-3 py-2 text-sm font-medium transition ${mode === "signup" ? "bg-white text-ink shadow-sm" : "text-[#6f6963] hover:text-ink"}`}>Crear cuenta</button>
+        <button type="button" onClick={() => setMode("login")} className={`rounded-lg px-3 py-2 text-sm font-medium transition ${mode === "login" ? "bg-white text-ink shadow-sm" : "text-[#6f6963] hover:text-ink"}`}>Entrar</button>
+      </div>
+
+      <form onSubmit={onSubmit} className="space-y-3">
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-medium text-[#6f6963]">Usuario</span>
+          <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ej. luna_23" autoComplete="username" className="w-full rounded-xl border border-line bg-[#fcfaf7] px-3 py-2.5 text-sm text-ink placeholder:text-[#a8a19a] outline-none focus:border-[#d8c9b8] focus:ring-2 focus:ring-[#f3e6dd]" />
+        </label>
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-medium text-[#6f6963]">Clave</span>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mínimo 4 caracteres" autoComplete={mode === "signup" ? "new-password" : "current-password"} className="w-full rounded-xl border border-line bg-[#fcfaf7] px-3 py-2.5 text-sm text-ink placeholder:text-[#a8a19a] outline-none focus:border-[#d8c9b8] focus:ring-2 focus:ring-[#f3e6dd]" />
+        </label>
+        {error && <p className="rounded-lg bg-[#fbefee] px-3 py-2 text-xs text-[#b24a40]">{error}</p>}
+        <button type="submit" disabled={busy} className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-coral px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-coralDark active:scale-[0.99] disabled:opacity-60">
+          {busy ? "Espera..." : mode === "signup" ? "Crear cuenta" : "Entrar"}
+        </button>
+      </form>
+      <p className="mt-3 text-center text-[11px] leading-relaxed text-[#9a9289]">
+        {mode === "signup" ? "Al crear tu cuenta podrás publicar opiniones. Tu identidad no se mostrará." : "¿No tienes cuenta? Elige \"Crear cuenta\"."}
+      </p>
     </div>
   );
 }
@@ -503,7 +643,7 @@ function ComposerCard(props: { text: string; setText: (v: string) => void; categ
       <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-semibold text-ink">Comparte una opinión</h2>
-          <p className="mt-0.5 text-xs text-[#7a746d]">Se publicará como <span className="font-medium text-[#5f5a54]">Anónimo</span>. Nadie sabrá quién eres.</p>
+          <p className="mt-0.5 text-xs text-[#7a746d]">Se publicará como <span className="font-medium text-[#5f5a54]">Anónimo</span>. Tu usuario no se mostrará.</p>
         </div>
         {onClose && (
           <button onClick={onClose} className="rounded-full p-1.5 text-[#8a827a] hover:bg-sand hover:text-ink" aria-label="Cerrar">
@@ -515,7 +655,7 @@ function ComposerCard(props: { text: string; setText: (v: string) => void; categ
       <div className="rounded-xl border border-[#e9e1d8] bg-[#fcfaf7] focus-within:border-[#d8c9b8] focus-within:ring-2 focus-within:ring-[#f3e6dd]">
         <textarea id="composer-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="¿Qué opinas? Puede ser sobre la vida, el trabajo, la sociedad... lo que quieras." className="min-h-[130px] w-full rounded-xl bg-transparent px-4 py-3 text-[15px] leading-relaxed text-ink placeholder:text-[#a8a19a] outline-none" maxLength={MAX_CHARS + 60} />
         <div className="flex items-center justify-between border-t border-[#eee6dc] px-4 py-2">
-          <span className="text-[11px] text-[#9a9289]">Anónimo por defecto</span>
+          <span className="text-[11px] text-[#9a9289]">Se publicará como Anónimo</span>
           <span className={`text-xs font-medium tabular-nums ${over ? "text-[#d14b3f]" : near ? "text-[#c47a2c]" : "text-[#9a9289]"}`}>{remaining}</span>
         </div>
       </div>

@@ -1,4 +1,4 @@
--- OpenRed (Supabase) - esquema para opiniones anónimas
+-- OpenRed (Supabase)
 -- Ejecuta este SQL en el SQL Editor de tu proyecto Supabase.
 
 create extension if not exists pgcrypto;
@@ -6,6 +6,7 @@ create extension if not exists pgcrypto;
 -- Tabla de opiniones
 create table if not exists public.opinions (
   id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete set null,
   text text not null check (char_length(trim(text)) between 10 and 280),
   category text not null check (category in ('vida','sociedad','relaciones','trabajo','tecnologia','otro')),
   mood text not null check (mood in ('honesta','duda','desahogo','idea','gratitud')),
@@ -15,13 +16,17 @@ create table if not exists public.opinions (
   created_at timestamptz not null default now()
 );
 
+-- Si ya existía la tabla sin user_id, esto la actualiza:
+alter table public.opinions add column if not exists user_id uuid references auth.users(id) on delete set null;
+
 create index if not exists opinions_created_at_idx on public.opinions (created_at desc);
 create index if not exists opinions_category_idx on public.opinions (category);
+create index if not exists opinions_user_id_idx on public.opinions (user_id);
 
 -- Seguridad (RLS)
 alter table public.opinions enable row level security;
 
--- Lectura pública (anon)
+-- Lectura pública
 drop policy if exists "opinions_select_public" on public.opinions;
 create policy "opinions_select_public"
 on public.opinions
@@ -29,21 +34,29 @@ for select
 to anon, authenticated
 using (true);
 
--- Inserción pública anónima (sin auth)
+-- Insertar: solo usuarios autenticados
 drop policy if exists "opinions_insert_public" on public.opinions;
-create policy "opinions_insert_public"
+drop policy if exists "opinions_insert_auth" on public.opinions;
+create policy "opinions_insert_auth"
 on public.opinions
 for insert
-to anon, authenticated
+to authenticated
 with check (
-  char_length(trim(text)) between 10 and 280
+  auth.uid() = user_id
+  and char_length(trim(text)) between 10 and 280
   and category in ('vida','sociedad','relaciones','trabajo','tecnologia','otro')
   and mood in ('honesta','duda','desahogo','idea','gratitud')
 );
 
--- No permitimos update/delete directos desde el cliente.
--- Las reacciones se actualizan mediante una función RPC con SECURITY DEFINER.
+-- (Opcional) permitir borrar solo tus propias opiniones
+drop policy if exists "opinions_delete_own" on public.opinions;
+create policy "opinions_delete_own"
+on public.opinions
+for delete
+to authenticated
+using (auth.uid() = user_id);
 
+-- Reacciones via RPC (SECURITY DEFINER) para no abrir update directo.
 create or replace function public.react_to_opinion(
   opinion_id uuid,
   new_reaction text,
@@ -88,7 +101,7 @@ $$;
 
 grant execute on function public.react_to_opinion(uuid, text, text) to anon, authenticated;
 
--- Opcional: habilitar realtime para inserts/updates
+-- Realtime
 do $$
 begin
   if not exists (

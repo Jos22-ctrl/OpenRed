@@ -8,8 +8,8 @@ export const supabaseConfigured = Boolean(url && anon);
 export const supabase = supabaseConfigured
   ? createClient(url!, anon!, {
       auth: {
-        persistSession: false,
-        autoRefreshToken: false,
+        persistSession: true,
+        autoRefreshToken: true,
         detectSessionInUrl: false,
       },
     })
